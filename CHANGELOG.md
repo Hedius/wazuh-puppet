@@ -1,6 +1,42 @@
 # Change Log
 All notable changes to this project will be documented in this file.
 
+## [4.14.11]
+
+### Added
+
+- None
+
+### Changed
+
+- None
+
+### Fixed
+
+- Fix the agent `<config-profile>` in `ossec.conf`: it is now calculated from the OS facts like the Wazuh agent package does, instead of the fixed Ubuntu 18.04/CentOS 7.6 values, and it is also written on RedHat, Rocky, AlmaLinux, Oracle Linux, Amazon, Debian and others. `ossec_config_ubuntu_profiles` and `ossec_config_centos_profiles` now default to `undef` and only override the calculated value when set ([#1718](https://github.com/wazuh/wazuh-puppet/issues/1718))
+
+### Deleted
+
+- None
+
+## [4.14.10]
+
+### Added
+
+- None
+
+### Changed
+
+- None
+
+### Fixed
+
+- Fix `Unable to locate package` on the first run on Debian/Ubuntu when `wazuh::repo` and a Wazuh component class are declared without stages ([#1713](https://github.com/wazuh/wazuh-puppet/issues/1713))
+
+### Deleted
+
+- None
+
 ## [4.14.9]
 
 ### Added

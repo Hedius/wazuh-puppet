@@ -1,7 +1,7 @@
 # Copyright (C) 2015, Wazuh Inc.
 # Wazuh-Agent configuration parameters
 class wazuh::params_agent {
-  $agent_package_version = '4.14.9'
+  $agent_package_version = '4.14.11'
   $agent_package_revision = '1'
   $agent_service_ensure = 'running'
   $agent_msi_download_location = 'https://packages.wazuh.com/4.x/windows'
@@ -63,8 +63,8 @@ class wazuh::params_agent {
   $ossec_protocol = 'tcp'
   $wazuh_max_retries = '5'
   $wazuh_retry_interval = '5'
-  $ossec_config_ubuntu_profiles = 'ubuntu, ubuntu18, ubuntu18.04'
-  $ossec_config_centos_profiles = 'centos, centos7, centos7.6'
+  $ossec_config_ubuntu_profiles = undef
+  $ossec_config_centos_profiles = undef
   $ossec_notify_time = 10
   $ossec_time_reconnect = 60
   $ossec_auto_restart = 'yes'
