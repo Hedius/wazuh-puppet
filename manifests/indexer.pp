@@ -202,7 +202,7 @@ class wazuh::indexer (
   }
   systemd::manage_dropin { "${indexer_service}-puppet.conf":
     ensure        => present,
-    unit          => $indexer_service,
+    unit          => "${indexer_service}.service",
     service_entry => {
       'Restart' => 'on-failure',
     },
