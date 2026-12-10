@@ -200,6 +200,13 @@ class wazuh::indexer (
     require  => Package['wazuh-indexer'],
     provider => 'systemd',
   }
+  systemd::manage_dropin { "${indexer_service}-puppet.conf":
+    ensure        => present,
+    unit          => $indexer_service,
+    service_entry => {
+      'Restart' => 'on-failure',
+    },
+  }
 
   file_line { "Insert line limits nofile for ${indexer_fileuser}":
     path   => '/etc/security/limits.conf',
