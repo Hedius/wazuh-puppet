@@ -89,6 +89,7 @@ class wazuh::params_agent {
   $active_response_disabled                        = 'no'
   $active_response_ca_verification                 = 'yes'
   $active_response_repeated_offenders              = []
+  $active_response_allowlist                       = []
 
   # agent autoenrollment
   $wazuh_enrollment_enabled                        = undef

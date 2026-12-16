@@ -51,6 +51,9 @@ writes a report to `/root/wazuh-migrate/import/report.md`.
    working on 1514/1515.
 7. Upgrade agents through Puppet (`manager_ca`, then `agent_package_version: 5.0.0`),
    not with `import --upgrade-agents`, or Puppet's apt pin fights the upgrade.
+   The 4.x manager `<white_list>` is gone: list the addresses active responses
+   must never block in `wazuh::agent::ossec_active_response_allowlist` (5.x
+   agents; IPs or CIDRs only).
 
 Never run `wazuh::securityadmin` again after the import (do not delete its lock
 file): `indexer-security-init.sh` would reset the imported indexer users.

@@ -66,6 +66,40 @@ describe 'wazuh::agent' do
 
         it { is_expected.to compile.with_all_deps }
         it { is_expected.to contain_concat__fragment('ossec.conf_agent').with_content(%r{<address>manager.example.com</address>}) }
+
+        context 'with an allowlist' do
+          let(:params) { super().merge(ossec_active_response_allowlist: ['10.0.0.0/8']) }
+
+          it { is_expected.to compile.and_raise_error(%r{needs a 5.x agent}) }
+        end
+      end
+
+      context 'with an active response allowlist' do
+        let(:params) do
+          {
+            wazuh_register_endpoint: 'manager.example.com',
+            wazuh_reporting_endpoint: 'manager.example.com',
+            ossec_active_response_allowlist: ['10.0.0.0/8', '192.168.1.50', '2001:db8::/32'],
+          }
+        end
+
+        it { is_expected.to compile.with_all_deps }
+        it do
+          is_expected.to contain_concat__fragment('Rendering active-response template')
+            .with_content(%r{<allowlist>10.0.0.0/8</allowlist>\n\s*<allowlist>192.168.1.50</allowlist>\n\s*<allowlist>2001:db8::/32</allowlist>\n\s*</active-response>})
+        end
+      end
+
+      context 'with a host name in the allowlist' do
+        let(:params) do
+          {
+            wazuh_register_endpoint: 'manager.example.com',
+            wazuh_reporting_endpoint: 'manager.example.com',
+            ossec_active_response_allowlist: ['jump.example.com'],
+          }
+        end
+
+        it { is_expected.to compile.and_raise_error(%r{ossec_active_response_allowlist}) }
       end
     end
   end

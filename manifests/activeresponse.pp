@@ -23,6 +23,9 @@
 #   Rules that trigger the command.
 # @param active_response_timeout
 #   Seconds until the command is reverted.
+# @param active_response_allowlist
+#   Addresses or networks (IP or CIDR, no names) no active response may target.
+#   Agent 5.x only; the manager endpoint and loopback are always protected.
 # @param active_response_repeated_offenders
 #   Timeouts in minutes for repeated offenders.
 # @param target_arg
@@ -47,6 +50,7 @@ define wazuh::activeresponse (
   Array[Wazuh::Number] $active_response_rules_id                  = [],
   Optional[Wazuh::Number] $active_response_timeout                = undef,
   Array[Wazuh::Number] $active_response_repeated_offenders        = [],
+  Array[Stdlib::IP::Address] $active_response_allowlist          = [],
   String[1] $target_arg                                           = 'agent_ossec.conf',
   Variant[Integer, String[1]] $order_arg                          = 80,
   Any $before_arg                                                 = undef,
@@ -69,6 +73,7 @@ define wazuh::activeresponse (
       rules_id           => $active_response_rules_id,
       timeout            => $active_response_timeout,
       repeated_offenders => $active_response_repeated_offenders,
+      allowlist          => $active_response_allowlist,
     }),
   }
 }

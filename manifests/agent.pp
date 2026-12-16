@@ -252,6 +252,7 @@ class wazuh::agent (
   $ossec_active_response_linux_ca_store       =  $wazuh::params_agent::active_response_linux_ca_store,
   $ossec_active_response_ca_verification      =  $wazuh::params_agent::active_response_ca_verification,
   $ossec_active_response_repeated_offenders   =  $wazuh::params_agent::active_response_repeated_offenders,
+  Array[Stdlib::IP::Address] $ossec_active_response_allowlist = $wazuh::params_agent::active_response_allowlist,
 
   # Agent Labels
   Hash[String,
@@ -709,12 +710,17 @@ class wazuh::agent (
         });
     }
   }
+  if !$is_v5 and !$ossec_active_response_allowlist.empty {
+    fail('wazuh::agent: ossec_active_response_allowlist needs a 5.x agent (4.x uses white_list on the manager)')
+  }
+
   if ($configure_active_response == true) {
     wazuh::activeresponse { 'active-response configuration':
       active_response_disabled           => $ossec_active_response_disabled,
       active_response_linux_ca_store     => $ossec_active_response_linux_ca_store,
       active_response_ca_verification    => $ossec_active_response_ca_verification,
       active_response_repeated_offenders => $ossec_active_response_repeated_offenders,
+      active_response_allowlist          => $ossec_active_response_allowlist,
       order_arg                          => 40,
       before_arg                         => Service[$agent_service_name],
       target_arg                         => 'agent_ossec.conf',

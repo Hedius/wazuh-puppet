@@ -11,6 +11,7 @@
   Array[Wazuh::Number]          $rules_id,
   Optional[Wazuh::Number]       $timeout,
   Array[Wazuh::Number]          $repeated_offenders,
+  Array[Stdlib::IP::Address]    $allowlist = [],
 | -%>
   <active-response>
     <%- if $disabled { -%>
@@ -44,5 +45,8 @@
     <%- } -%>
     <%- unless $repeated_offenders.empty { -%>
     <repeated_offenders><%= $repeated_offenders.join(',') %></repeated_offenders>
+    <%- } -%>
+    <%- $allowlist.each |$entry| { -%>
+    <allowlist><%= $entry %></allowlist>
     <%- } -%>
   </active-response>
