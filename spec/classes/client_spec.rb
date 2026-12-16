@@ -28,6 +28,7 @@ describe 'wazuh::agent' do
         it { is_expected.to contain_concat__fragment('ossec.conf_agent').with_content(%r{<authorization_pass_path>}) }
         it { is_expected.to contain_concat__fragment('ossec.conf_agent').without_content(%r{<client_buffer>}) }
         it { is_expected.not_to contain_exec('agent-auth-linux') }
+        it { is_expected.to contain_package('wazuh-agent').with_ensure('5.0.0-1') }
       end
 
       context 'with Office 365 and Microsoft Graph' do

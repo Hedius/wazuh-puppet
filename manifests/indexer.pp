@@ -28,7 +28,8 @@
 # @param version
 #   Wazuh version to install.
 # @param revision
-#   Optional package revision (see wazuh::package_version).
+#   Package revision: the 5.x repository publishes `5.0.0-1`. Undef pins the
+#   bare version (see wazuh::package_version).
 # @param package
 #   Package name.
 # @param service
@@ -92,7 +93,7 @@
 #   Adds a systemd drop-in with `Restart=on-failure`.
 class wazuh::indexer (
   String[1] $version = '5.0.0',
-  Optional[Variant[String[1], Integer]] $revision = undef,
+  Optional[Variant[String[1], Integer]] $revision = 1,
   String[1] $package = 'wazuh-indexer',
   String[1] $service = 'wazuh-indexer',
 

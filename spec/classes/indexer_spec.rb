@@ -16,6 +16,8 @@ describe 'wazuh::indexer' do
       context 'single node with defaults' do
         it { is_expected.to compile.with_all_deps }
         it { is_expected.not_to contain_exec('create /etc/wazuh-indexer') }
+        it { is_expected.to contain_package('wazuh-indexer').with_ensure('5.0.0-1') }
+        it { is_expected.to contain_apt__pin('wazuh-indexer').with_version('5.0.0-1') }
         it { is_expected.not_to contain_file('/etc/wazuh-indexer/certs') }
         it do
           is_expected.to contain_wazuh__yaml_list('opensearch.yml cluster.initial_cluster_manager_nodes')

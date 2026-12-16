@@ -27,7 +27,7 @@ describe 'wazuh::manager' do
         end
 
         it { is_expected.to compile.with_all_deps }
-        it { is_expected.to contain_package('wazuh-manager').with_ensure('5.0.0') }
+        it { is_expected.to contain_package('wazuh-manager').with_ensure('5.0.0-1') }
         it { is_expected.to contain_file('/etc/wazuh-manager/wazuh-manager.conf').with_validate_cmd(%r{wazuh-manager-conf}) }
         it { is_expected.to contain_service('wazuh-manager').with_ensure('running').with_enable(true) }
         it { is_expected.not_to contain_file('/etc/wazuh-manager/authd.pass') }

@@ -350,12 +350,9 @@ class wazuh::agent (
     }
   }
 
-  # Package installation. Wazuh 5.x packages carry no revision suffix,
-  # 4.x packages default to revision "1".
-  $_agent_revision = $is_v5 ? {
-    true    => $agent_package_revision,
-    default => pick($agent_package_revision, '1'),
-  }
+  # Package installation. The 4.x and 5.x repositories both publish revision
+  # "1" (4.14.6-1, 5.0.0-1).
+  $_agent_revision = pick($agent_package_revision, '1')
   $agent_version = wazuh::package_version($agent_package_version, $_agent_revision)
   if $facts['os']['family'] == 'Debian' {
     apt::pin { 'wazuh-agent':
