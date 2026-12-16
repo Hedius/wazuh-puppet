@@ -1,0 +1,8 @@
+<%- |
+  Optional[Wazuh::Yesno] $disabled,
+| -%>
+<wodle name="docker-listener">
+  <%- if $disabled { -%>
+  <disabled><%= $disabled %></disabled>
+  <%- } -%>
+</wodle>

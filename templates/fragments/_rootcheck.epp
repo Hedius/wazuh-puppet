@@ -1,0 +1,84 @@
+<%- |
+  String[1]                   $kernel,
+  Boolean                     $is_v5,
+  Optional[Wazuh::Yesno]      $disabled,
+  Optional[Wazuh::Yesno]      $check_files,
+  Optional[Wazuh::Yesno]      $check_trojans,
+  Optional[Wazuh::Yesno]      $check_dev,
+  Optional[Wazuh::Yesno]      $check_sys,
+  Optional[Wazuh::Yesno]      $check_pids,
+  Optional[Wazuh::Yesno]      $check_ports,
+  Optional[Wazuh::Yesno]      $check_if,
+  Optional[Wazuh::Interval]   $frequency,
+  Optional[Array[String[1]]]  $ignore_list,
+  Optional[Array[String[1]]]  $ignore_sregex_list,
+  Optional[String[1]]         $rootkit_files,
+  Optional[String[1]]         $rootkit_trojans,
+  Array[String[1]]            $system_audit,
+  Optional[Wazuh::Yesno]      $skip_nfs,
+  Optional[Wazuh::Yesno]      $windows_disabled,
+  Optional[String[1]]         $windows_apps,
+  Optional[String[1]]         $windows_malware,
+| -%>
+<%- if $kernel == 'Linux' { -%>
+<rootcheck>
+  <%- if $disabled { -%>
+  <disabled><%= $disabled %></disabled>
+  <%- } -%>
+  <%- if $check_files and !$is_v5 { -%>
+  <check_files><%= $check_files %></check_files>
+  <%- } -%>
+  <%- if $check_trojans and !$is_v5 { -%>
+  <check_trojans><%= $check_trojans %></check_trojans>
+  <%- } -%>
+  <%- if $check_dev { -%>
+  <check_dev><%= $check_dev %></check_dev>
+  <%- } -%>
+  <%- if $check_sys { -%>
+  <check_sys><%= $check_sys %></check_sys>
+  <%- } -%>
+  <%- if $check_pids { -%>
+  <check_pids><%= $check_pids %></check_pids>
+  <%- } -%>
+  <%- if $check_ports { -%>
+  <check_ports><%= $check_ports %></check_ports>
+  <%- } -%>
+  <%- if $check_if { -%>
+  <check_if><%= $check_if %></check_if>
+  <%- } -%>
+  <%- if $frequency { -%>
+  <frequency><%= $frequency %></frequency>
+  <%- } -%>
+  <%- pick($ignore_list, []).each |$ignore| { -%>
+  <ignore><%= $ignore %></ignore>
+  <%- } -%>
+  <%- pick($ignore_sregex_list, []).each |$ignore| { -%>
+  <ignore type="sregex"><%= $ignore %></ignore>
+  <%- } -%>
+  <%- if $rootkit_files and !$is_v5 { -%>
+  <rootkit_files><%= $rootkit_files %></rootkit_files>
+  <%- } -%>
+  <%- if $rootkit_trojans { -%>
+  <rootkit_trojans><%= $rootkit_trojans %></rootkit_trojans>
+  <%- } -%>
+  <%- $system_audit.each |$audit_file| { -%>
+  <system_audit><%= $audit_file %></system_audit>
+  <%- } -%>
+  <%- if $skip_nfs { -%>
+  <skip_nfs><%= $skip_nfs %></skip_nfs>
+  <%- } -%>
+</rootcheck>
+<%- } else { -%>
+<!-- Rootcheck files (static) -->
+<rootcheck>
+  <%- if $windows_disabled { -%>
+  <disabled><%= $windows_disabled %></disabled>
+  <%- } -%>
+  <%- if $windows_apps { -%>
+  <windows_apps><%= $windows_apps %></windows_apps>
+  <%- } -%>
+  <%- if $windows_malware { -%>
+  <windows_malware><%= $windows_malware %></windows_malware>
+  <%- } -%>
+</rootcheck>
+<%- } -%>

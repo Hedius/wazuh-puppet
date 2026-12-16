@@ -1,0 +1,45 @@
+<%- |
+  String[1]               $kernel,
+  Array[Wazuh::Localfile] $local_files,
+| -%>
+  <%- $local_files.each |$localfile| { -%>
+  <localfile>
+    <log_format><%= $localfile['log_format'] %></log_format>
+    <%- ['location', 'exclude', 'frequency', 'query', 'command', 'alias'].each |$key| { -%>
+      <%- if $key in $localfile { -%>
+    <<%= $key %>><%= $localfile[$key] %></<%= $key %>>
+      <%- } -%>
+    <%- } -%>
+    <%- if 'label' in $localfile { -%>
+      <%- $label_key = $localfile.dig('label', 'attributes', 'key') -%>
+    <label<% if $label_key =~ NotUndef { %> key="<%= $label_key %>"<% } %>><%= $localfile['label']['value'] %></label>
+    <%- } -%>
+    <%- ['only-future-events', 'target'].each |$key| { -%>
+      <%- if $key in $localfile { -%>
+    <<%= $key %>><%= $localfile[$key] %></<%= $key %>>
+      <%- } -%>
+    <%- } -%>
+    <%- if 'out_format' in $localfile { -%>
+      <%- $out_target = $localfile.dig('out_format', 'attributes', 'target') -%>
+    <out_format<% if $out_target =~ NotUndef { %> target="<%= $out_target %>"<% } %>><%= $localfile['out_format']['value'] %></out_format>
+    <%- } -%>
+  </localfile>
+  <%- } -%>
+  <%- if $kernel == 'Linux' { -%>
+  <localfile>
+    <log_format>command</log_format>
+    <command>df -P</command>
+    <frequency>360</frequency>
+  </localfile>
+  <localfile>
+    <log_format>full_command</log_format>
+    <command>ss -tulpn | awk 'match($7, /"[^"]+/) {print $1 "\t" substr($7, RSTART+1, RLENGTH-1) "\t" $5}' | sed 's/master/smtpd/g' | sed 's/postscreen/smtpd/g' |column -t</command>
+    <alias>netstat listening ports</alias>
+    <frequency>360</frequency>
+  </localfile>
+  <localfile>
+    <log_format>full_command</log_format>
+    <command>last -n 20</command>
+    <frequency>360</frequency>
+  </localfile>
+  <%- } -%>

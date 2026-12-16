@@ -1,8 +1,8 @@
 {
   "name": "wazuh-wazuh",
-  "version": "4.14.11",
+  "version": "5.0.0",
   "author": "WAZUH",
-  "summary": "Install and configure Wazuh-HIDS client and server",
+  "summary": "Install and configure Wazuh 5.0 agent, manager, indexer and dashboard",
   "license": "Apache-2.0",
   "source": "https://github.com/wazuh/wazuh-puppet",
   "project_page": "https://github.com/wazuh/wazuh-puppet",
@@ -10,39 +10,31 @@
   "dependencies": [
     {
       "name": "puppetlabs/stdlib",
-      "version_requirement": ">= 4.13.0 < 9.7.0"
+      "version_requirement": ">= 9.0.0 < 10.0.0"
     },
     {
       "name": "puppetlabs/concat",
-      "version_requirement": ">= 1.0.0 < 9.1.0"
+      "version_requirement": ">= 7.0.0 < 10.0.0"
     },
     {
       "name": "puppetlabs/apt",
-      "version_requirement": ">= 2.0.0 < 11.0.0"
+      "version_requirement": ">= 9.2.0 < 12.0.0"
     },
     {
       "name": "puppet/selinux",
-      "version_requirement": ">= 0.8.0 < 5.0.0"
-    },
-    {
-      "name": "puppet/nodejs",
-      "version_requirement": ">= 3.0.0 < 11.0.0"
+      "version_requirement": ">= 0.8.0 < 6.0.0"
     },
     {
       "name": "puppetlabs/firewall",
-      "version_requirement": ">= 1.7.0 < 8.2.0"
+      "version_requirement": ">= 7.0.0 < 9.0.0"
     },
     {
       "name": "puppetlabs/powershell",
-      "version_requirement": ">= 2.0.0 < 6.0.2"
+      "version_requirement": ">= 2.0.0 < 7.0.0"
     },
     {
-      "name": "puppet/zypprepo",
-      "version_requirement": "= 5.0.0"
-    },
-    {
-      "name": "puppet/archive",
-      "version_requirement": ">= 0.4.8 < 8.1.0"
+      "name": "puppet/systemd",
+      "version_requirement": ">= 6.0.0 < 10.0.0"
     }
   ],
   "operatingsystem_support": [
@@ -123,13 +115,13 @@
   "requirements": [
     {
       "name": "puppet",
-      "version_requirement": ">= 6.0.0 < 7.0.0"
+      "version_requirement": ">= 7.0.0 < 9.0.0"
     }
   ],
   "tags": [
     "ossec",
     "hids",
-    "4.14",
+    "5.0",
     "wazuh"
   ],
   "pdk-version": "1.14.1",

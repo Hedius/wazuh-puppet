@@ -1,0 +1,157 @@
+<%- |
+  Boolean                              $is_v5,
+  # 5.x connection (<agent>)
+  Optional[String[1]]                  $manager_endpoint,
+  Optional[Enum['full', 'certificate', 'none', 'system']] $ssl_verification_mode,
+  Optional[String]                     $enrollment_agent_name,
+  Optional[String]                     $enrollment_groups,
+  Optional[String[1]]                  $enrollment_pass_path,
+  # 4.x connection (<client>)
+  Optional[String[1]]                  $reporting_endpoint,
+  Optional[Enum['tcp', 'udp']]         $protocol,
+  Stdlib::Port                         $port,
+  Optional[String[1]]                  $crypto_method,
+  Optional[Wazuh::Yesno]               $enrollment_enabled,
+  Optional[String[1]]                  $enrollment_manager_address,
+  Optional[Stdlib::Port]               $enrollment_port,
+  Optional[String[1]]                  $enrollment_ssl_cipher,
+  Optional[String[1]]                  $enrollment_server_ca_path,
+  Optional[String[1]]                  $enrollment_agent_cert_path,
+  Optional[String[1]]                  $enrollment_agent_key_path,
+  Optional[String[1]]                  $enrollment_auth_pass_path,
+  Optional[String[1]]                  $enrollment_auto_method,
+  Optional[Wazuh::Yesno]               $client_buffer_disabled,
+  Optional[Wazuh::Number]              $client_buffer_queue_size,
+  Optional[Wazuh::Number]              $client_buffer_events_per_second,
+  # Both
+  Wazuh::Number                        $max_retries,
+  Wazuh::Number                        $retry_interval,
+  Optional[String[1]]                  $config_profile,
+  Optional[Wazuh::Interval]            $notify_time,
+  Optional[Wazuh::Interval]            $time_reconnect,
+  Optional[Wazuh::Yesno]               $auto_restart,
+  Optional[String[1]]                  $enrollment_agent_address,
+  Optional[Wazuh::Number]              $delay_after_enrollment,
+  Optional[Wazuh::Yesno]               $enrollment_use_source_ip,
+  String[1]                            $log_format,
+| -%>
+<%- if $is_v5 { -%>
+  <agent>
+    <manager>
+      <endpoint><%= $manager_endpoint %></endpoint>
+      <max_retries><%= $max_retries %></max_retries>
+      <retry_interval><%= $retry_interval %></retry_interval>
+    </manager>
+  <%- if $ssl_verification_mode { -%>
+    <ssl>
+      <verification_mode><%= $ssl_verification_mode %></verification_mode>
+    </ssl>
+  <%- } -%>
+  <%- if $config_profile { -%>
+    <config-profile><%= $config_profile %></config-profile>
+  <%- } -%>
+  <%- if $notify_time { -%>
+    <notify_time><%= $notify_time %></notify_time>
+  <%- } -%>
+  <%- if $time_reconnect { -%>
+    <time-reconnect><%= $time_reconnect %></time-reconnect>
+  <%- } -%>
+  <%- if $auto_restart { -%>
+    <auto_restart><%= $auto_restart %></auto_restart>
+  <%- } -%>
+  <%- if $enrollment_enabled == 'no' { -%>
+    <enrollment>
+      <enabled>no</enabled>
+    </enrollment>
+  <%- } else { -%>
+    <enrollment>
+      <enabled>yes</enabled>
+    <%- if $enrollment_agent_name and $enrollment_agent_name != '' { -%>
+      <agent_name><%= $enrollment_agent_name %></agent_name>
+    <%- } -%>
+    <%- if $enrollment_groups and $enrollment_groups != '' { -%>
+      <groups><%= $enrollment_groups %></groups>
+    <%- } -%>
+    <%- if $enrollment_agent_address { -%>
+      <agent_address><%= $enrollment_agent_address %></agent_address>
+    <%- } -%>
+    <%- if $enrollment_pass_path { -%>
+      <authorization_pass_path><%= $enrollment_pass_path %></authorization_pass_path>
+    <%- } -%>
+    <%- if $delay_after_enrollment { -%>
+      <delay_after_enrollment><%= $delay_after_enrollment %></delay_after_enrollment>
+    <%- } -%>
+    <%- if $enrollment_use_source_ip { -%>
+      <use_source_ip><%= $enrollment_use_source_ip %></use_source_ip>
+    <%- } -%>
+    </enrollment>
+  <%- } -%>
+  </agent>
+<%- } else { -%>
+  <client>
+    <server>
+    <%- if $reporting_endpoint { -%>
+      <address><%= $reporting_endpoint %></address>
+    <%- } -%>
+    <%- if $protocol { -%>
+      <protocol><%= $protocol %></protocol>
+    <%- } -%>
+      <port><%= $port %></port>
+      <max_retries><%= $max_retries %></max_retries>
+      <retry_interval><%= $retry_interval %></retry_interval>
+    </server>
+  <%- if $config_profile { -%>
+    <config-profile><%= $config_profile %></config-profile>
+  <%- } -%>
+  <%- if $notify_time { -%>
+    <notify_time><%= $notify_time %></notify_time>
+  <%- } -%>
+  <%- if $time_reconnect { -%>
+    <time-reconnect><%= $time_reconnect %></time-reconnect>
+  <%- } -%>
+  <%- if $crypto_method { -%>
+    <crypto_method><%= $crypto_method %></crypto_method>
+  <%- } -%>
+  <%- if $auto_restart { -%>
+    <auto_restart><%= $auto_restart %></auto_restart>
+  <%- } -%>
+  <%- if $enrollment_enabled == 'yes' { -%>
+    <enrollment>
+      <enabled><%= $enrollment_enabled %></enabled>
+    <%- $enrollment_4x = {
+      'manager_address'         => $enrollment_manager_address,
+      'port'                    => $enrollment_port,
+      'agent_name'              => $enrollment_agent_name,
+      'groups'                  => $enrollment_groups,
+      'agent_address'           => $enrollment_agent_address,
+      'ssl_cipher'              => $enrollment_ssl_cipher,
+      'server_ca_path'          => $enrollment_server_ca_path,
+      'agent_certificate_path'  => $enrollment_agent_cert_path,
+      'agent_key_path'          => $enrollment_agent_key_path,
+      'authorization_pass_path' => $enrollment_auth_pass_path,
+      'auto_method'             => $enrollment_auto_method,
+      'delay_after_enrollment'  => $delay_after_enrollment,
+      'use_source_ip'           => $enrollment_use_source_ip,
+    }
+    $enrollment_4x.each |$element, $value| { -%>
+      <%- if $value =~ NotUndef { -%>
+      <<%= $element %>><%= $value %></<%= $element %>>
+      <%- } -%>
+    <%- } -%>
+    </enrollment>
+  <%- } -%>
+  </client>
+<%- } -%>
+
+  <logging>
+    <log_format><%= $log_format %></log_format>
+  </logging>
+<%- unless $is_v5 { -%>
+
+  <client_buffer>
+    <!-- Agent buffer options -->
+    <disabled><%= $client_buffer_disabled %></disabled>
+    <queue_size><%= $client_buffer_queue_size %></queue_size>
+    <events_per_second><%= $client_buffer_events_per_second %></events_per_second>
+  </client_buffer>
+<%- } -%>

@@ -1,0 +1,28 @@
+<%- |
+  Optional[Wazuh::Yesno]            $disabled,
+  Optional[Wazuh::Interval]         $timeout,
+  Optional[Wazuh::Interval]         $interval,
+  Optional[Wazuh::Yesno]            $scan_on_start,
+  Optional[Wazuh::Openscap_content] $content,
+| -%>
+<wodle name="open-scap">
+  <%- if $disabled { -%>
+  <disabled><%= $disabled %></disabled>
+  <%- } -%>
+  <%- if $timeout { -%>
+  <timeout><%= $timeout %></timeout>
+  <%- } -%>
+  <%- if $interval { -%>
+  <interval><%= $interval %></interval>
+  <%- } -%>
+  <%- if $scan_on_start { -%>
+  <scan-on-start><%= $scan_on_start %></scan-on-start>
+  <%- } -%>
+  <%- pick($content, {}).each |$path, $value| { -%>
+  <content type="<%= $value['type'] %>" path="<%= $path %>">
+    <%- pick($value['profiles'], []).each |$profile| { -%>
+    <profile><%= $profile %></profile>
+    <%- } -%>
+  </content>
+  <%- } -%>
+</wodle>

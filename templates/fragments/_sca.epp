@@ -1,0 +1,42 @@
+<%- |
+  String[1] $kernel,
+  Boolean   $is_v5,
+  # Profile of this host: the amazon, rhel, else (any other Linux) or windows
+  # settings below.
+  Struct[{
+    enabled       => Optional[Wazuh::Yesno],
+    scan_on_start => Optional[Wazuh::Yesno],
+    interval      => Optional[Wazuh::Interval],
+    skip_nfs      => Optional[Wazuh::Yesno],
+    policies      => Array[String[1]],
+  }]        $settings,
+  # Extra CIS policies of Debian 7 and 8 (any other Linux only).
+  Boolean   $debian_additional_templates = false,
+| -%>
+<%- if $kernel in ['Linux', 'windows'] { -%>
+<sca>
+  <%- if $settings['enabled'] { -%>
+  <enabled><%= $settings['enabled'] %></enabled>
+  <%- } -%>
+  <%- if $settings['scan_on_start'] { -%>
+  <scan_on_start><%= $settings['scan_on_start'] %></scan_on_start>
+  <%- } -%>
+  <%- if $settings['interval'] { -%>
+  <interval><%= $settings['interval'] %></interval>
+  <%- } -%>
+  <%- if $settings['skip_nfs'] and !$is_v5 { -%>
+  <skip_nfs><%= $settings['skip_nfs'] %></skip_nfs>
+  <%- } -%>
+  <%- unless $settings['policies'].empty { -%>
+  <policies>
+    <%- $settings['policies'].each |$policy| { -%>
+    <policy><%= $policy %></policy>
+    <%- } -%>
+    <%- if $debian_additional_templates { -%>
+    <policy>cis_debianlinux7-8_L1_rcl.yml</policy>
+    <policy>cis_debianlinux7-8_L2_rcl.yml</policy>
+    <%- } -%>
+  </policies>
+  <%- } -%>
+</sca>
+<%- } -%>

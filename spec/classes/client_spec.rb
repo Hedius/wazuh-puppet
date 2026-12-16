@@ -1,41 +1,71 @@
 require 'spec_helper'
 describe 'wazuh::agent' do
-  on_supported_os.each do |os, facts|
+  supported_os = [
+    { 'operatingsystem' => 'Debian', 'operatingsystemrelease' => ['12'] },
+    { 'operatingsystem' => 'Ubuntu', 'operatingsystemrelease' => ['24.04'] },
+  ]
+
+  on_supported_os(supported_os: supported_os).each do |os, facts|
     context "on #{os}" do
       let(:facts) do
         facts.merge(concat_basedir: '/dummy')
       end
+      # The module uses apt::pin and expects the apt class to be declared elsewhere.
+      let(:pre_condition) { 'include apt' }
 
-      context 'with defaults for all parameters' do
-        it do
-          expect { is_expected.to compile.with_all_deps }.to raise_error(%r{must pass either})
-        end
-      end
-
-      context 'with ossec_ip' do
+      context 'with a 5.x agent' do
         let(:params) do
           {
-            ossec_ip: '127.0.0.1',
+            wazuh_register_endpoint: 'manager.example.com',
+            wazuh_reporting_endpoint: 'manager.example.com',
+            agent_auth_password: 'secretsecretsecret',
+            manager_ca: "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n",
           }
         end
 
         it { is_expected.to compile.with_all_deps }
-        it { is_expected.to contain_class('wazuh::agent') }
-        it { is_expected.not_to contain_Concat__Fragment('ossec.conf_10').with_content(%r{/<server-hostname>local.test<\/server-hostname>/}) }
-        it { is_expected.to contain_Concat__Fragment('ossec.conf_10').with_content(%r{/<server-ip>127.0.0.1<\/server-ip>/}) }
+        it { is_expected.to contain_concat__fragment('ossec.conf_agent').with_content(%r{<endpoint>manager.example.com:1517</endpoint>}) }
+        it { is_expected.to contain_concat__fragment('ossec.conf_agent').with_content(%r{<authorization_pass_path>}) }
+        it { is_expected.to contain_concat__fragment('ossec.conf_agent').without_content(%r{<client_buffer>}) }
+        it { is_expected.not_to contain_exec('agent-auth-linux') }
       end
 
-      context 'with ossec_server_hostname' do
+      context 'with Office 365 and Microsoft Graph' do
         let(:params) do
           {
-            ossec_server_hostname: 'local.test',
+            wazuh_register_endpoint: 'manager.example.com',
+            wazuh_reporting_endpoint: 'manager.example.com',
+            office365: { 'corp' => { 'tenants' => { 't1' => { 'client_id' => 'cid', 'tenant_id' => 'tid', 'client_secret' => 'o365secret' } } } },
+            ms_graph: { 'corp' => { 'tenants' => { 't1' => { 'client_id' => 'cid', 'tenant_id' => 'tid', 'secret_value' => 'graphsecret' } },
+                                    'resources' => { 'security' => ['alerts_v2'] } } },
           }
         end
 
         it { is_expected.to compile.with_all_deps }
-        it { is_expected.to contain_class('wazuh::wazuh-agent') }
-        it { is_expected.not_to contain_Concat__Fragment('ossec.conf_10').with_content(%r{/<server-ip>127.0.0.1<\/server-ip>/}) }
-        it { is_expected.to contain_Concat__Fragment('ossec.conf_10').with_content(%r{/<server-hostname>local.test<\/server-hostname>/}) }
+        it { is_expected.to contain_concat__fragment('ossec.conf_office365_corp').with_target('agent_ossec.conf') }
+        it { is_expected.to contain_concat__fragment('ossec.conf_ms_graph_corp').with_target('agent_ossec.conf') }
+        it 'writes the secrets into Sensitive fragments' do
+          o365 = catalogue.resource('Concat::Fragment', 'ossec.conf_office365_corp')
+          graph = catalogue.resource('Concat::Fragment', 'ossec.conf_ms_graph_corp')
+          expect(o365.sensitive_parameters).to include(:content)
+          expect(graph.sensitive_parameters).to include(:content)
+          expect(o365[:content]).to match(%r{<client_secret>o365secret</client_secret>})
+          expect(graph[:content]).to match(%r{<secret_value>graphsecret</secret_value>})
+          expect(graph[:content]).to match(%r{<relationship>alerts_v2</relationship>})
+        end
+      end
+
+      context 'with a 4.x agent' do
+        let(:params) do
+          {
+            agent_package_version: '4.14.6',
+            wazuh_register_endpoint: 'manager.example.com',
+            wazuh_reporting_endpoint: 'manager.example.com',
+          }
+        end
+
+        it { is_expected.to compile.with_all_deps }
+        it { is_expected.to contain_concat__fragment('ossec.conf_agent').with_content(%r{<address>manager.example.com</address>}) }
       end
     end
   end

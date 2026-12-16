@@ -1,0 +1,48 @@
+<%- |
+  String[1]                     $kernel,
+  Optional[Wazuh::Yesno]        $disabled,
+  Optional[String[1]]           $windows_ca_store,
+  Optional[String[1]]           $linux_ca_store,
+  Optional[Wazuh::Yesno]        $ca_verification,
+  Optional[String[1]]           $command,
+  Optional[String[1]]           $location,
+  Optional[Wazuh::Number]       $level,
+  Optional[Wazuh::Number]       $agent_id,
+  Array[Wazuh::Number]          $rules_id,
+  Optional[Wazuh::Number]       $timeout,
+  Array[Wazuh::Number]          $repeated_offenders,
+| -%>
+  <active-response>
+    <%- if $disabled { -%>
+    <disabled><%= $disabled %></disabled>
+    <%- } -%>
+    <%- if $kernel == 'windows' and $windows_ca_store { -%>
+    <ca_store><%= $windows_ca_store %></ca_store>
+    <%- } elsif $kernel == 'Linux' and $linux_ca_store { -%>
+    <ca_store><%= $linux_ca_store %></ca_store>
+    <%- } -%>
+    <%- if $ca_verification { -%>
+    <ca_verification><%= $ca_verification %></ca_verification>
+    <%- } -%>
+    <%- if $command { -%>
+    <command><%= $command %></command>
+    <%- } -%>
+    <%- if $location { -%>
+    <location><%= $location %></location>
+    <%- } -%>
+    <%- if $level { -%>
+    <level><%= $level %></level>
+    <%- } -%>
+    <%- if $agent_id { -%>
+    <agent_id><%= $agent_id %></agent_id>
+    <%- } -%>
+    <%- unless $rules_id.empty { -%>
+    <rules_id><%= $rules_id.join(',') %></rules_id>
+    <%- } -%>
+    <%- if $timeout { -%>
+    <timeout><%= $timeout %></timeout>
+    <%- } -%>
+    <%- unless $repeated_offenders.empty { -%>
+    <repeated_offenders><%= $repeated_offenders.join(',') %></repeated_offenders>
+    <%- } -%>
+  </active-response>

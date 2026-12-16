@@ -1,0 +1,195 @@
+<%- |
+  String[1]                  $kernel,
+  Boolean                    $is_v5,
+  Optional[Wazuh::Yesno]     $disabled,
+  Optional[Wazuh::Interval]  $frequency,
+  Optional[Wazuh::Yesno]     $scan_on_start,
+  Optional[Wazuh::Yesno]     $auto_ignore,
+  Optional[Wazuh::Number]    $process_priority,
+  Optional[Wazuh::Yesno]     $synchronization_enabled,
+  Optional[Wazuh::Interval]  $synchronization_interval,
+  Optional[Wazuh::Interval]  $synchronization_max_interval,
+  Optional[Wazuh::Number]    $synchronization_max_eps,
+  Optional[Wazuh::Interval]  $windows_audit_interval,
+  Optional[String]           $directories_1,
+  Optional[Wazuh::Yesno]     $whodata_directories_1,
+  Optional[Wazuh::Yesno]     $realtime_directories_1,
+  Optional[Wazuh::Yesno]     $report_changes_directories_1,
+  Optional[String]           $directories_2,
+  Optional[Wazuh::Yesno]     $whodata_directories_2,
+  Optional[Wazuh::Yesno]     $realtime_directories_2,
+  Optional[Wazuh::Yesno]     $report_changes_directories_2,
+  Optional[Array[String[1]]] $ignore_list,
+  Optional[String]           $ignore_type_1,
+  Optional[String]           $ignore_type_2,
+  Optional[String]           $nodiff,
+  Optional[Wazuh::Yesno]     $skip_nfs,
+| -%>
+<%-
+  # Attributes of the two <directories> lines: only the options set to yes.
+  $dir_attrs = {
+    1 => { 'whodata' => $whodata_directories_1, 'realtime' => $realtime_directories_1, 'report_changes' => $report_changes_directories_1 },
+    2 => { 'whodata' => $whodata_directories_2, 'realtime' => $realtime_directories_2, 'report_changes' => $report_changes_directories_2 },
+  }.map |$k, $opts| {
+    [$k, $opts.filter |$_name, $value| { $value == 'yes' }.map |$name, $value| { " ${name}=\"${value}\"" }.join('')]
+  }.convert_to(Hash)
+-%>
+<syscheck>
+  <%- if $disabled { -%>
+  <disabled><%= $disabled %></disabled>
+  <%- } -%>
+  <%- if $frequency { -%>
+  <frequency><%= $frequency %></frequency>
+  <%- } -%>
+  <%- if $scan_on_start and !$is_v5 { -%>
+  <scan_on_start><%= $scan_on_start %></scan_on_start>
+  <%- } -%>
+  <%- if $auto_ignore and !$is_v5 { -%>
+  <auto_ignore frequency="10" timeframe="3600"><%= $auto_ignore %></auto_ignore>
+  <%- } -%>
+  <%- if $process_priority { -%>
+  <process_priority><%= $process_priority %></process_priority>
+  <%- } -%>
+  <synchronization>
+    <%- if $synchronization_enabled { -%>
+    <enabled><%= $synchronization_enabled %></enabled>
+    <%- } -%>
+    <%- if $synchronization_interval { -%>
+    <interval><%= $synchronization_interval %></interval>
+    <%- } -%>
+    <%- if $synchronization_max_interval and !$is_v5 { -%>
+    <max_interval><%= $synchronization_max_interval %></max_interval>
+    <%- } -%>
+    <%- if $synchronization_max_eps and !$is_v5 { -%>
+    <max_eps><%= $synchronization_max_eps %></max_eps>
+    <%- } -%>
+  </synchronization>
+
+<%- if $kernel == 'windows' { -%>
+
+  <!-- Default files to be monitored. -->
+  <directories check_all="yes">%WINDIR%\regedit.exe</directories>
+  <directories check_all="yes">%WINDIR%\system.ini</directories>
+  <directories check_all="yes">%WINDIR%\win.ini</directories>
+
+  <directories check_all="yes">%WINDIR%\SysNative\at.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\attrib.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\cacls.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\cmd.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\drivers\etc</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\eventcreate.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\ftp.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\lsass.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\net.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\net1.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\netsh.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\reg.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\regedt32.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\regsvr32.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\runas.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\sc.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\schtasks.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\sethc.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\subst.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\wbem\WMIC.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\WindowsPowerShell\v1.0\powershell.exe</directories>
+  <directories check_all="yes">%WINDIR%\SysNative\winrm.vbs</directories>
+
+  <!-- 32-bit programs. -->
+  <directories check_all="yes">%WINDIR%\System32\at.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\attrib.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\cacls.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\cmd.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\drivers\etc</directories>
+  <directories check_all="yes">%WINDIR%\System32\eventcreate.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\ftp.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\net.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\net1.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\netsh.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\reg.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\regedit.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\regedt32.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\regsvr32.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\runas.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\sc.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\schtasks.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\sethc.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\subst.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\wbem\WMIC.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\WindowsPowerShell\v1.0\powershell.exe</directories>
+  <directories check_all="yes">%WINDIR%\System32\winrm.vbs</directories>
+  <directories check_all="yes" realtime="yes">%PROGRAMDATA%\Microsoft\Windows\Start Menu\Programs\Startup</directories>
+
+  <ignore>%PROGRAMDATA%\Microsoft\Windows\Start Menu\Programs\Startup\desktop.ini</ignore>
+
+  <ignore type="sregex">.log$|.htm$|.jpg$|.png$|.chm$|.pnf$|.evtx$</ignore>
+
+  <!-- Windows registry entries to monitor. -->
+  <windows_registry>HKEY_LOCAL_MACHINE\Software\Classes\batfile</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\Software\Classes\cmdfile</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\Software\Classes\comfile</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\Software\Classes\exefile</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\Software\Classes\piffile</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\Software\Classes\AllFilesystemObjects</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\Software\Classes\Directory</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\Software\Classes\Folder</windows_registry>
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Classes\Protocols</windows_registry>
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Policies</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\Security</windows_registry>
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Microsoft\Internet Explorer</windows_registry>
+
+  <windows_registry>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\Session Manager\KnownDLLs</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Control\SecurePipeServers\winreg</windows_registry>
+
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Run</windows_registry>
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunOnce</windows_registry>
+  <windows_registry>HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunOnceEx</windows_registry>
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\URL</windows_registry>
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\Policies</windows_registry>
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Windows</windows_registry>
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Microsoft\Windows NT\CurrentVersion\Winlogon</windows_registry>
+
+  <windows_registry arch="both">HKEY_LOCAL_MACHINE\Software\Microsoft\Active Setup\Installed Components</windows_registry>
+
+  <!-- Windows registry entries to ignore. -->
+  <registry_ignore>HKEY_LOCAL_MACHINE\Security\Policy\Secrets</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\Security\SAM\Domains\Account\Users</registry_ignore>
+  <registry_ignore type="sregex">\Enum$</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\MpsSvc\Parameters\AppCs</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\MpsSvc\Parameters\PortKeywords\DHCP</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\MpsSvc\Parameters\PortKeywords\IPTLSIn</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\MpsSvc\Parameters\PortKeywords\IPTLSOut</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\MpsSvc\Parameters\PortKeywords\RPC-EPMap</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\MpsSvc\Parameters\PortKeywords\Teredo</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\PolicyAgent\Parameters\Cache</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\Software\Microsoft\Windows\CurrentVersion\RunOnceEx</registry_ignore>
+  <registry_ignore>HKEY_LOCAL_MACHINE\System\CurrentControlSet\Services\ADOVMPPackage\Final</registry_ignore>
+
+  <!-- Frequency for ACL checking (seconds) -->
+  <windows_audit_interval><%= $windows_audit_interval %></windows_audit_interval>
+
+<%- } else { -%>
+  <%- if $directories_1 { -%>
+  <directories check_all="yes"<%= $dir_attrs[1] %>><%= $directories_1 %></directories>
+  <%- } -%>
+  <%- if $directories_2 { -%>
+  <directories check_all="yes"<%= $dir_attrs[2] %>><%= $directories_2 %></directories>
+  <%- } -%>
+  <%- pick($ignore_list, []).each |$ignore| { -%>
+  <ignore><%= $ignore %></ignore>
+  <%- } -%>
+  <%- if $ignore_type_1 { -%>
+  <ignore type="sregex"><%= $ignore_type_1 %></ignore>
+  <%- } -%>
+  <%- if $ignore_type_2 { -%>
+  <ignore type="sregex"><%= $ignore_type_2 %></ignore>
+  <%- } -%>
+  <%- if $nodiff { -%>
+  <nodiff><%= $nodiff %></nodiff>
+  <%- } -%>
+  <%- if $skip_nfs { -%>
+  <skip_nfs><%= $skip_nfs %></skip_nfs>
+  <%- } -%>
+<%- } -%>
+</syscheck>

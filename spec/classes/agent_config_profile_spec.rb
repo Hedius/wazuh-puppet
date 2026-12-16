@@ -5,6 +5,8 @@ require 'spec_helper'
 # minor version and the real release.
 describe 'wazuh::agent' do
   let(:params) { { wazuh_register_endpoint: 'manager', wazuh_reporting_endpoint: 'manager' } }
+  # The module uses apt::pin and expects the apt class to be declared elsewhere.
+  let(:pre_condition) { (facts[:os]['family'] == 'Debian') ? 'include apt' : '' }
 
   def facts_for(base_os, base_release, name, full, major)
     base = on_supported_os(supported_os: [{ 'operatingsystem' => base_os, 'operatingsystemrelease' => [base_release] }]).values.first

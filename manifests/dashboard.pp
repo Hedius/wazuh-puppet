@@ -1,204 +1,140 @@
 # Copyright (C) 2015, Wazuh Inc.
-# Setup for Wazuh Dashboard
-# @param dashboard_server_hosts
-#   List of URLs to the wazuh-indexers
-# @param cert_dir
-#   Local directory on server that stores certificates. (Used as a base for copying it to the dashboard server.)
+# @summary Installs and configures a Wazuh 5.0 dashboard.
+#
+# The 5.0 package mints its own CA, issues its certificate and, on a host that
+# also runs the indexer and the manager, imports their CAs and stores the
+# `kibanaserver` and `wazuh-internal-client` passwords in its keystore. Declare
+# wazuh::indexer and wazuh::manager before this class on such a host.
+#
+# `opensearch_dashboards.yml` is rendered whole from the defaults the package
+# ships, deep-merged with `config`. Do not put passwords in it: a value in the
+# file takes precedence over the keystore.
+#
+# The 4.x plugin file `wazuh.yml` is gone in 5.0. Its settings moved to
+# `wazuh_core.hosts.*` and `healthcheck.*` in this file, or to Advanced settings
+# (`timeout`, `enrollment.dns`, `reports.csv.maxRows`, `check_updates.enabled`),
+# which `uiSettings.overrides.<name>` keys here can force for every tenant.
+#
+# @param version
+#   Wazuh version to install.
+# @param revision
+#   Optional package revision (see wazuh::package_version).
+# @param package
+#   Package name.
+# @param service
+#   Service name.
+# @param server_host
+#   `server.host`.
+# @param server_port
+#   `server.port`.
+# @param indexer_hosts
+#   `opensearch.hosts`.
+# @param api_url
+#   URL of the Server API of the `default` host.
+# @param api_port
+#   Port of the Server API of the `default` host.
+# @param api_run_as
+#   `run_as` of the `default` host.
+# @param cert_sans
+#   SANs of the dashboard certificate (`WAZUH_DASHBOARD_CERT_SANS`), read at installation only.
 # @param config
-#   config overrides for wazuh dashboard.
-# @param plugin_config
-#   Config overrides for the plugin config in
-#    /usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml
+#   Deep-merged over the default `opensearch_dashboards.yml`.
 class wazuh::dashboard (
-  $dashboard_package = 'wazuh-dashboard',
-  $dashboard_service = 'wazuh-dashboard',
-  $dashboard_version = '4.14.11',
-  $dashboard_revision = 1,
-  $indexer_server_ip = 'localhost',
-  Stdlib::Port $indexer_server_port = 9200,
-  $manager_api_host = '127.0.0.1',
-  $dashboard_path_certs = '/etc/wazuh-dashboard/certs',
-  $dashboard_fileuser = 'wazuh-dashboard',
-  $dashboard_filegroup = 'wazuh-dashboard',
+  String[1] $version = '5.0.0',
+  Optional[Variant[String[1], Integer]] $revision = undef,
+  String[1] $package = 'wazuh-dashboard',
+  String[1] $service = 'wazuh-dashboard',
 
-  Stdlib::Port $dashboard_server_port = 443,
-  $dashboard_server_host = '0.0.0.0',
-  Array[String] $dashboard_server_hosts = ["https://${indexer_server_ip}:${indexer_server_port}"],
-
-  # If the keystore is used, the credentials are not managed by the module (TODO).
-  # If use_keystore is false, the keystore is deleted, the dashboard use the credentials in the configuration file.
-  $use_keystore = true,
-  $dashboard_user = 'kibanaserver',
-  $dashboard_password = 'kibanaserver',
-
-  $dashboard_wazuh_api_credentials = [
-    {
-      'id'       => 'default',
-      'url'      => "https://${manager_api_host}",
-      'port'     => '55000',
-      'user'     => 'wazuh-wui',
-      'password' => 'wazuh-wui',
-      'run_as'   => true,
-    },
-  ],
-
-  Stdlib::Absolutepath $cert_dir = '/etc/wazuh-certs',
+  String[1] $server_host = '0.0.0.0',
+  Stdlib::Port $server_port = 443,
+  Variant[String[1], Array[String[1], 1]] $indexer_hosts = 'https://localhost:9200',
+  String[1] $api_url = 'https://localhost',
+  Stdlib::Port $api_port = 55000,
+  Boolean $api_run_as = true,
+  Array[String[1]] $cert_sans = [],
 
   Hash $config = {},
-  Hash $plugin_config = {}
 ) {
-  # assign version according to the package manager
-  case $facts['os']['family'] {
-    'Debian': {
-      $dashboard_version_install = "${dashboard_version}-${dashboard_revision}"
+  $config_dir = '/etc/wazuh-dashboard'
+  $config_file = "${config_dir}/opensearch_dashboards.yml"
+  $version_install = wazuh::package_version($version, $revision)
+
+  unless $cert_sans.empty {
+    exec { "create ${config_dir}":
+      path    => ['/usr/bin', '/bin', '/usr/sbin', '/sbin'],
+      command => "install -d -m 0750 -o root -g root ${config_dir}",
+      creates => $config_dir,
     }
-    'Linux', 'RedHat', default: {
-      $dashboard_version_install = $dashboard_version
+    -> file { "${config_dir}/local.env":
+      ensure  => file,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0600',
+      content => wazuh::env_file({ 'WAZUH_DASHBOARD_CERT_SANS' => $cert_sans.join(',') }),
+      before  => Package['wazuh-dashboard'],
     }
   }
 
   if $facts['os']['family'] == 'Debian' {
     apt::pin { 'wazuh-dashboard':
-      packages => $dashboard_package,
+      packages => $package,
       priority => 1001,
-      version  => $dashboard_version_install,
+      version  => $version_install,
       notify   => Class['apt::update'],
     }
   }
 
-  # install package
   package { 'wazuh-dashboard':
-    ensure => $dashboard_version_install,
-    name   => $dashboard_package,
-  }
-  # todo pin package
-
-  exec { "ensure full path of ${dashboard_path_certs}":
-    path    => '/usr/bin:/bin',
-    command => "mkdir -p ${dashboard_path_certs}",
-    creates => $dashboard_path_certs,
-    require => Package['wazuh-dashboard'],
-  }
-  -> file { $dashboard_path_certs:
-    ensure => directory,
-    owner  => $dashboard_fileuser,
-    group  => $dashboard_filegroup,
-    mode   => '0500',
+    ensure => $version_install,
+    name   => $package,
   }
 
-  $certs = {
-    'root-ca' => 'root-ca',
-    'dashboard' => $trusted['hostname'],
-    'dashboard-key' => "${trusted['hostname']}-key",
-  }
-  $certs.each |String $certfile, String $certsource| {
-    file { "${dashboard_path_certs}/${certfile}.pem":
-      ensure    => file,
-      owner     => $dashboard_fileuser,
-      group     => $dashboard_filegroup,
-      mode      => '0400',
-      replace   => true,
-      recurse   => remote,
-      source    => "${cert_dir}/${certsource}.pem",
-      show_diff => false,
-      notify    => Service['wazuh-dashboard'],
-    }
-  }
-
+  # The defaults of the 5.0 package (config/opensearch_dashboards.prod.yml).
   $default_config = {
-    'server.host'                              => $dashboard_server_host,
-    'server.port'                              => $dashboard_server_port,
-    'opensearch.hosts'                         => $dashboard_server_hosts,
-    'opensearch.ssl.verificationMode'          => 'certificate',
-    'opensearch.requestHeadersWhitelist'       => ['securitytenant', 'Authorization'],
+    'server.host'                              => $server_host,
+    'server.port'                              => $server_port,
+    'opensearch.hosts'                         => $indexer_hosts,
+    'opensearch.ssl.verificationMode'          => 'full',
+    'opensearch.requestHeadersAllowlist'       => ['securitytenant', 'Authorization'],
     'opensearch_security.multitenancy.enabled' => false,
     'opensearch_security.readonly_mode.roles'  => ['kibana_read_only'],
     'server.ssl.enabled'                       => true,
-    'server.ssl.key'                           => "${dashboard_path_certs}/dashboard-key.pem",
-    'server.ssl.certificate'                   => "${dashboard_path_certs}/dashboard.pem",
-    'opensearch.ssl.certificateAuthorities'    => ["${dashboard_path_certs}/root-ca.pem"],
+    'server.ssl.key'                           => "${config_dir}/certs/dashboard-key.pem",
+    'server.ssl.certificate'                   => "${config_dir}/certs/dashboard.pem",
+    'opensearch.ssl.certificateAuthorities'    => ["${config_dir}/certs/indexer-ca.pem"],
     'uiSettings.overrides.defaultRoute'        => '/app/wz-home',
-    # Session epiration settings
-    'opensearch_security.cookie.ttl'           => 900000,
     'opensearch_security.session.ttl'          => 900000,
     'opensearch_security.session.keepalive'    => true,
-    'opensearch.username'                      => $dashboard_user,
-    'opensearch.password'                      => $dashboard_password,
-  }
-
-  $default_plugin_config = {
-    # this is weird. Array of hashes.
-    'hosts' => $dashboard_wazuh_api_credentials.map|$api_profile| {
-      {
-        $api_profile['id'] => {
-          'url' => $api_profile['url'],
-          'port' => $api_profile['port'],
-          'username' => $api_profile['user'],
-          'password' => $api_profile['password'],
-          'run_as' => $api_profile['run_as'],
-        }
-      }
+    'wazuh_core.hosts'                         => {
+      'default' => {
+        'url'      => $api_url,
+        'port'     => $api_port,
+        'username' => 'wazuh-internal-client',
+        'run_as'   => $api_run_as,
+        'ca'       => "${config_dir}/certs/manager-ca.pem",
+      },
     },
+    'wazuh_check_updates.ctiRegistrationUiEnabled' => true,
   }
 
-  $config_file = '/etc/wazuh-dashboard/opensearch_dashboards.yml'
-  file { '/etc/wazuh-dashboard':
-    ensure => directory,
-    owner  => $dashboard_fileuser,
-    group  => $dashboard_filegroup,
-    mode   => '0750',
-  }
-  -> file { $config_file:
-    content   => stdlib::to_yaml(deep_merge($default_config, $config)),
-    group     => $dashboard_filegroup,
-    mode      => '0640',
-    owner     => $dashboard_fileuser,
-    require   => Package['wazuh-dashboard'],
-    notify    => Service['wazuh-dashboard'],
-    show_diff => false,
-  }
-
-  file { ['/usr/share/wazuh-dashboard/data/wazuh/', '/usr/share/wazuh-dashboard/data/wazuh/config']:
-    ensure  => 'directory',
-    group   => $dashboard_filegroup,
-    mode    => '0755',
-    owner   => $dashboard_fileuser,
+  # The package checks that the file is root's and not writable by others.
+  file { $config_file:
+    ensure  => file,
+    owner   => 'root',
+    group   => 'wazuh-dashboard',
+    mode    => '0640',
+    content => stdlib::to_yaml(deep_merge($default_config, $config)),
     require => Package['wazuh-dashboard'],
-  }
-  -> file { '/usr/share/wazuh-dashboard/data/wazuh/config/wazuh.yml':
-    content   => stdlib::to_yaml(deep_merge($default_plugin_config, $plugin_config)),
-    group     => $dashboard_filegroup,
-    mode      => '0600',
-    owner     => $dashboard_fileuser,
-    notify    => Service['wazuh-dashboard'],
-    show_diff => false,
+    notify  => Service['wazuh-dashboard'],
   }
 
-  unless $use_keystore {
-    file { '/etc/wazuh-dashboard/opensearch_dashboards.keystore':
-      ensure  => absent,
-      require => Package['wazuh-dashboard'],
-      before  => Service['wazuh-dashboard'],
-    }
-  } else {
-    exec { 'update-dashboard-pw':
-      # Exec Update pw in dashboard keystore whenever smth changes here
-      # E.g. we write a new kibanaserver pw into the config file.
-      # command stolen from the wazuh pw tool scripts
-      # lint:ignore:140chars
-      command     => "echo \"${dashboard_password}\" | /usr/share/wazuh-dashboard/bin/opensearch-dashboards-keystore --allow-root add -f --stdin opensearch.password > /dev/null 2>&1",
-      # lint:endignore,
-      path        => $facts['path'],
-      refreshonly => true,
-      subscribe   => File[$config_file],
-      notify      => Service['wazuh-dashboard'],
-    }
-  }
-
+  # The 5.0 package is installed neither enabled nor started.
   service { 'wazuh-dashboard':
     ensure     => running,
     enable     => true,
     hasrestart => true,
-    name       => $dashboard_service,
+    name       => $service,
+    provider   => 'systemd',
+    require    => Package['wazuh-dashboard'],
   }
 }

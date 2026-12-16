@@ -1,10 +1,22 @@
 # Copyright (C) 2015, Wazuh Inc.
 # Wazuh-Agent configuration parameters
 class wazuh::params_agent {
-  $agent_package_version = '4.14.11'
-  $agent_package_revision = '1'
+  $agent_package_version = '5.0.0'
+  # undef: '1' for 4.x packages, none for 5.x packages (see wazuh::package_version)
+  $agent_package_revision = undef
   $agent_service_ensure = 'running'
   $agent_msi_download_location = 'https://packages.wazuh.com/4.x/windows'
+
+  # Wazuh 5.x agents (ignored by 4.x agents)
+  # Manager CA (PEM) placed as the agent's trust anchor (etc/certs/root-ca.pem)
+  $manager_ca = undef
+  # Enrollment token minted on the manager (wazuh-manager-authd --create-enrollment-token)
+  $enrollment_token = undef
+  # Port and URL prefix of the manager's HTTPS listener
+  $manager_https_port = 1517
+  $manager_endpoint_prefix = undef
+  # <agent><ssl><verification_mode>; undef lets the agent pick (full with a trust anchor)
+  $ssl_verification_mode = undef
 
   $agent_name = undef
   $agent_group = undef
@@ -39,19 +51,17 @@ class wazuh::params_agent {
   $configure_active_response = true
 
   # ossec.conf templates paths
-  $ossec_conf_template = 'wazuh/wazuh_agent.conf.erb'
-  $ossec_rootcheck_template = 'wazuh/fragments/_rootcheck.erb'
-  $ossec_wodle_openscap_template = 'wazuh/fragments/_wodle_openscap.erb'
-  $ossec_wodle_cis_cat_template = 'wazuh/fragments/_wodle_cis_cat.erb'
-  $ossec_wodle_osquery_template = 'wazuh/fragments/_wodle_osquery.erb'
-  $ossec_wodle_syscollector_template = 'wazuh/fragments/_wodle_syscollector.erb'
-  $ossec_wodle_docker_listener_template = 'wazuh/fragments/_wodle_docker_listener.erb'
-  $ossec_sca_template = 'wazuh/fragments/_sca.erb'
-  $ossec_syscheck_template = 'wazuh/fragments/_syscheck.erb'
-  $ossec_localfile_template = 'wazuh/fragments/_localfile.erb'
-  $ossec_auth = 'wazuh/fragments/_auth.erb'
-  $ossec_cluster = 'wazuh/fragments/_cluster.erb'
-  $ossec_active_response_template = 'wazuh/fragments/_activeresponse.erb'
+  $ossec_conf_template = 'wazuh/wazuh_agent.conf.epp'
+  $ossec_rootcheck_template = 'wazuh/fragments/_rootcheck.epp'
+  $ossec_wodle_openscap_template = 'wazuh/fragments/_wodle_openscap.epp'
+  $ossec_wodle_cis_cat_template = 'wazuh/fragments/_wodle_cis_cat.epp'
+  $ossec_wodle_osquery_template = 'wazuh/fragments/_wodle_osquery.epp'
+  $ossec_wodle_syscollector_template = 'wazuh/fragments/_wodle_syscollector.epp'
+  $ossec_wodle_docker_listener_template = 'wazuh/fragments/_wodle_docker_listener.epp'
+  $ossec_sca_template = 'wazuh/fragments/_sca.epp'
+  $ossec_syscheck_template = 'wazuh/fragments/_syscheck.epp'
+  $ossec_localfile_template = 'wazuh/fragments/_localfile.epp'
+  $ossec_active_response_template = 'wazuh/fragments/_activeresponse.epp'
 
   # ossec.conf blocks
 
@@ -240,6 +250,12 @@ class wazuh::params_agent {
       $keys_mode = '0640'
       $keys_owner = 'root'
       $keys_group = 'wazuh'
+
+      # 5.x: trust anchor, enrollment password and token files
+      $certs_dir = '/var/ossec/etc/certs'
+      $enrollment_password_file = '/var/ossec/etc/puppet-authd.pass'
+      $enrollment_token_file = '/var/ossec/etc/puppet-enrollment-token'
+      $agent_auth_v5 = '/var/ossec/bin/wazuh-agent-auth'
 
       $validate_cmd_conf = '/var/ossec/bin/verify-agent-conf -f %'
 
@@ -519,6 +535,12 @@ class wazuh::params_agent {
       $config_mode = '0664'
 
       $keys_file = 'C:\\Program Files (x86)\\ossec-agent\\client.keys'
+
+      # 5.x: trust anchor, enrollment password and token files
+      $certs_dir = 'C:\\Program Files (x86)\\ossec-agent\\certs'
+      $enrollment_password_file = 'C:\\Program Files (x86)\\ossec-agent\\puppet-authd.pass'
+      $enrollment_token_file = 'C:\\Program Files (x86)\\ossec-agent\\puppet-enrollment-token'
+      $agent_auth_v5 = 'C:\\Program Files (x86)\\ossec-agent\\wazuh-agent-auth.exe'
 
       $agent_package_name = 'wazuh-agent'
       $agent_service_name = 'WazuhSvc'

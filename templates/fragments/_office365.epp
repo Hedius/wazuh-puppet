@@ -1,10 +1,10 @@
 <%- |
-  Hash[String, Struct[{
-    client_id => String,
-    tenant_id => String,
-    client_secret => String,
-  }]] $tenants,
-  Array[String] $subscriptions = [
+  Hash[String[1], Struct[{
+    client_id => String[1],
+    tenant_id => String[1],
+    client_secret => Variant[String[1], Sensitive[String[1]]],
+  }], 1] $tenants,
+  Array[String[1], 1] $subscriptions = [
     'Audit.SharePoint',
     'Audit.AzureActiveDirectory',
     'Audit.General',
@@ -13,9 +13,9 @@
     'Audit.General',
     'DLP.ALL'
   ],
-  Enum['yes', 'no'] $enabled = 'yes',
-  String $interval = '1m',
-  Enum['yes', 'no'] $only_future_events = 'yes',
+  Wazuh::Yesno $enabled = 'yes',
+  Wazuh::Interval $interval = '1m',
+  Wazuh::Yesno $only_future_events = 'yes',
 | -%>
   <office365>
     <enabled><%= $enabled %></enabled>
@@ -27,7 +27,7 @@
     <api_auth>
       <client_id><%= $cfg['client_id'] %></client_id>
       <tenant_id><%= $cfg['tenant_id'] %></tenant_id>
-      <client_secret><%= Sensitive($cfg['client_secret']) %></client_secret>
+      <client_secret><%= Sensitive($cfg['client_secret'] ? { Sensitive => $cfg['client_secret'].unwrap, default => $cfg['client_secret'] }) %></client_secret>
       <!-- hardcoded atm -->
       <api_type>commercial</api_type>
     </api_auth>

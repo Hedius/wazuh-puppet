@@ -1,732 +1,372 @@
 # Copyright (C) 2015, Wazuh Inc.
-# Main ossec server config
-# @param syslog_receiver
-#   Enabled syslog receiving on the host.
-# @param syslog_receiver_allowed_ips
-#   Allowed IPs for syslog. All by default.
-# @param syslog_receiver_local_ip
-#   Ip to bind to. All interfaces by default.
-# @param office365
-#   Optional config block for office 365 fragment / epp.
-#   Array of wazuh::Office365 Struct.
-# @param ms_graph
-#   Optional config block for 
-#   Array of wazuh::MS_Graph Struct.
+# @summary Installs and configures a Wazuh 5.0 manager node.
+#
+# Wazuh 5.0 cannot be upgraded in place from 4.x: the package refuses to install
+# over a 4.x manager. Remove 4.x first (see docs/migration-4x-to-5x.md).
+#
+# What the package does by itself, and this class leaves alone:
+# * It mints the manager CA in `/etc/wazuh-manager/ca` and issues `remoted.pem`
+#   (agents) and `apid.pem` (Server API) at installation only.
+# * It generates the Server API passwords of `wazuh` and `wazuh-internal-client`
+#   and publishes them in `/etc/wazuh-manager/export/credentials.env`.
+# * On a host that also runs the indexer it imports the indexer CA and the
+#   password of the indexer user `wazuh-manager` from `/etc/wazuh-indexer/export/`.
+#   Declare wazuh::indexer (and run wazuh::securityadmin) before this class.
+#
+# What this class manages:
+# * `/etc/wazuh-manager/local.env`, before the package, when SANs or
+#   passwords are given (read once, at installation).
+# * `/etc/wazuh-manager/wazuh-manager.conf`, rendered whole from the parameters
+#   below plus `config`, and validated with `wazuh-manager-conf` before it is written.
+# * Optional: `authd.pass`, single keys of `api.yaml` and of the internal
+#   options file, and the `default` group's `agent.conf`.
+#
+# @param version
+#   Wazuh version to install.
+# @param revision
+#   Optional package revision (see wazuh::package_version).
+# @param package
+#   Package name.
+# @param service
+#   Service name.
+# @param remoted_cert_sans
+#   SANs of the agent listener certificate (`remoted.pem`), for example
+#   `['IP:10.0.0.5', 'DNS:wazuh.example.com']`. Replaces the addresses the package
+#   discovers, so list those too. Read at installation only.
+# @param apid_cert_sans
+#   SANs of the Server API certificate. Read at installation only.
+# @param api_password
+#   Optional seed for the Server API user `wazuh`. Generated when unset.
+# @param wui_password
+#   Optional seed for the Server API user `wazuh-internal-client`. Generated when unset.
+# @param indexer_password
+#   Password of the indexer user `wazuh-manager`. Only for a remote indexer: on an
+#   all-in-one host the package takes it from the indexer's export.
+# @param cluster_key
+#   32 letters or digits shared by every node of the cluster. Required.
+# @param cluster_name
+#   Cluster name.
+# @param cluster_node_name
+#   Name of this node.
+# @param cluster_node_type
+#   `master` or `worker`.
+# @param cluster_port
+#   Cluster port.
+# @param cluster_bind_addr
+#   Address the master listens on for workers.
+# @param cluster_nodes
+#   Master node address(es).
+# @param agents_disconnection_time
+#   Time without keep-alives after which an agent is disconnected.
+# @param log_format
+#   Formats of the manager's own log.
+# @param remote_https_port
+#   Port of the HTTPS agent listener (5.x agents).
+# @param remote_https_bind_addr
+#   Bind address of the HTTPS agent listener.
+# @param remote_https_global_prefix
+#   URL prefix of the HTTPS agent listener.
+# @param remote_legacy_enabled
+#   Start the legacy listener for 4.x agents (1514). Also turns legacy
+#   enrollment (1515) on and off unless auth_legacy_enrollment is set.
+# @param remote_legacy_port
+#   Port of the legacy listener.
+# @param remote_legacy_protocol
+#   Protocols of the legacy listener.
+# @param remote_legacy_local_ip
+#   Optional bind address of the legacy listener.
+# @param auth_disabled
+#   Do not start authd.
+# @param auth_port
+#   Legacy enrollment port (4.x agents).
+# @param auth_use_password
+#   Require the enrollment password.
+# @param auth_purge
+#   Purge removed agents from the key store.
+# @param auth_use_source_ip
+#   Register agents with their source IP.
+# @param auth_legacy_enrollment
+#   Accept enrollment on the legacy port. Undef follows remote_legacy_enabled.
+# @param authd_password
+#   Enrollment password written to `/etc/wazuh-manager/authd.pass` (16 bytes or more).
+#   Undef leaves the file to authd, which generates one.
+# @param vulnerability_detection_enabled
+#   Run the vulnerability scanner.
+# @param vulnerability_detection_feed_update_interval
+#   Time between CTI feed updates.
+# @param indexer_hosts
+#   Indexer URLs.
+# @param indexer_ssl_certificate_authorities
+#   CA bundles for the indexer connection (directly in /etc/wazuh-manager/certs).
+# @param indexer_ssl_certificate
+#   Optional client certificate for the indexer.
+# @param indexer_ssl_key
+#   Optional client key for the indexer.
+# @param config
+#   Deep-merged over the configuration built from the parameters above, for any
+#   other option of the manager schema. Booleans become yes/no, `hosts`, `nodes` and
+#   `certificate_authorities` lists become child elements, other lists are comma-separated.
+# @param api_settings
+#   Top-level keys of `/var/wazuh-manager/api/configuration/api.yaml` to set, one
+#   line each (`key: <JSON>`). The default keeps the Server API on the loopback,
+#   as the all-in-one guide does. Set to `{}` to leave the file as the package wrote it.
+# @param internal_options
+#   Keys to set in `wazuh-manager-internal-options.conf`, one line each.
+# @param shared_agent_conf
+#   Optional content of the `default` group's `agent.conf`. Undef leaves the file
+#   to the manager, the dashboard and the migration tool.
+# @param manage_firewall
+#   Opens the agent, enrollment and cluster ports with puppetlabs-firewall.
 class wazuh::manager (
-  # Installation
+  Wazuh::Clusterkey $cluster_key,
 
-  $server_package_version           = $wazuh::params_manager::server_package_version,
-  $server_package_revision          = $wazuh::params_manager::server_package_revision,
+  String[1] $version = '5.0.0',
+  Optional[Variant[String[1], Integer]] $revision = undef,
+  String[1] $package = 'wazuh-manager',
+  String[1] $service = 'wazuh-manager',
 
-  $manage_firewall                  = $wazuh::params_manager::manage_firewall,
+  Array[String[1]] $remoted_cert_sans = [],
+  Array[String[1]] $apid_cert_sans = [],
+  Optional[Wazuh::Secret] $api_password = undef,
+  Optional[Wazuh::Secret] $wui_password = undef,
+  Optional[Wazuh::Secret] $indexer_password = undef,
 
-  ### Ossec.conf blocks
+  String[1] $cluster_name = 'wazuh',
+  String[1] $cluster_node_name = 'node01',
+  Enum['master', 'worker'] $cluster_node_type = 'master',
+  Stdlib::Port $cluster_port = 1516,
+  String[1] $cluster_bind_addr = '127.0.0.1',
+  Array[String[1], 1] $cluster_nodes = ['127.0.0.1'],
 
-  ## Global
+  Variant[Integer[1], String[1]] $agents_disconnection_time = '15m',
+  Array[Enum['plain', 'json'], 1, 2] $log_format = ['plain'],
 
-  $ossec_logall                     = $wazuh::params_manager::ossec_logall,
-  $ossec_logall_json                = $wazuh::params_manager::ossec_logall_json,
-  Boolean $ossec_emailnotification  = $wazuh::params_manager::ossec_emailnotification,
-  Array[String] $ossec_emailto      = $wazuh::params_manager::ossec_emailto,
-  String $ossec_smtp_server         = $wazuh::params_manager::ossec_smtp_server,
-  String $ossec_emailfrom           = $wazuh::params_manager::ossec_emailfrom,
-  $ossec_email_maxperhour           = $wazuh::params_manager::ossec_email_maxperhour,
-  $ossec_email_log_source           = $wazuh::params_manager::ossec_email_log_source,
-  $ossec_email_idsname              = $wazuh::params_manager::ossec_email_idsname,
-  $ossec_white_list                 = $wazuh::params_manager::ossec_white_list,
-  $ossec_alert_level                = $wazuh::params_manager::ossec_alert_level,
-  $ossec_email_alert_level          = $wazuh::params_manager::ossec_email_alert_level,
-  $ossec_remote_connection          = $wazuh::params_manager::ossec_remote_connection,
-  $ossec_remote_port                = $wazuh::params_manager::ossec_remote_port,
-  $ossec_remote_protocol            = $wazuh::params_manager::ossec_remote_protocol,
-  $ossec_remote_local_ip            = $wazuh::params_manager::ossec_remote_local_ip,
-  $ossec_remote_allowed_ips         = $wazuh::params_manager::ossec_remote_allowed_ips,
-  $ossec_remote_queue_size          = $wazuh::params_manager::ossec_remote_queue_size,
+  Stdlib::Port $remote_https_port = 1517,
+  Stdlib::IP::Address::Nosubnet $remote_https_bind_addr = '0.0.0.0',
+  String[1] $remote_https_global_prefix = '/wazuh-manager/',
+  Boolean $remote_legacy_enabled = true,
+  Stdlib::Port $remote_legacy_port = 1514,
+  Array[Enum['tcp', 'udp'], 1, 2] $remote_legacy_protocol = ['tcp'],
+  Optional[Stdlib::IP::Address::Nosubnet] $remote_legacy_local_ip = undef,
 
-  # ossec.conf generation parameters
+  Boolean $auth_disabled = false,
+  Stdlib::Port $auth_port = 1515,
+  Boolean $auth_use_password = true,
+  Boolean $auth_purge = true,
+  Boolean $auth_use_source_ip = false,
+  Optional[Boolean] $auth_legacy_enrollment = undef,
+  Optional[Wazuh::Secret] $authd_password = undef,
 
-  $configure_rootcheck                  = $wazuh::params_manager::configure_rootcheck,
-  $configure_wodle_openscap             = $wazuh::params_manager::configure_wodle_openscap,
-  $configure_wodle_cis_cat              = $wazuh::params_manager::configure_wodle_cis_cat,
-  $configure_wodle_osquery              = $wazuh::params_manager::configure_wodle_osquery,
-  $configure_wodle_syscollector         = $wazuh::params_manager::configure_wodle_syscollector,
-  $configure_wodle_docker_listener      = $wazuh::params_manager::configure_wodle_docker_listener,
-  $configure_vulnerability_detection    = $wazuh::params_manager::configure_vulnerability_detection,
-  $configure_vulnerability_indexer      = $wazuh::params_manager::configure_vulnerability_indexer,
-  $configure_sca                        = $wazuh::params_manager::configure_sca,
-  $configure_syscheck                   = $wazuh::params_manager::configure_syscheck,
-  $configure_command                    = $wazuh::params_manager::configure_command,
-  $configure_localfile                  = $wazuh::params_manager::configure_localfile,
-  $configure_ruleset                    = $wazuh::params_manager::configure_ruleset,
-  $configure_auth                       = $wazuh::params_manager::configure_auth,
-  $configure_cluster                    = $wazuh::params_manager::configure_cluster,
-  $configure_active_response            = $wazuh::params_manager::configure_active_response,
+  Boolean $vulnerability_detection_enabled = true,
+  Variant[Integer[1], String[1]] $vulnerability_detection_feed_update_interval = '60m',
 
-  # ossec.conf templates paths
-  $ossec_manager_template                       = $wazuh::params_manager::ossec_manager_template,
-  $ossec_rootcheck_template                     = $wazuh::params_manager::ossec_rootcheck_template,
-  $ossec_wodle_openscap_template                = $wazuh::params_manager::ossec_wodle_openscap_template,
-  $ossec_wodle_cis_cat_template                 = $wazuh::params_manager::ossec_wodle_cis_cat_template,
-  $ossec_wodle_osquery_template                 = $wazuh::params_manager::ossec_wodle_osquery_template,
-  $ossec_wodle_syscollector_template            = $wazuh::params_manager::ossec_wodle_syscollector_template,
-  $ossec_wodle_docker_listener_template         = $wazuh::params_manager::ossec_wodle_docker_listener_template,
-  $ossec_vulnerability_detection_template       = $wazuh::params_manager::ossec_vulnerability_detection_template,
-  $ossec_vulnerability_indexer_template         = $wazuh::params_manager::ossec_vulnerability_indexer_template,
-  $ossec_sca_template                           = $wazuh::params_manager::ossec_sca_template,
-  $ossec_syscheck_template                      = $wazuh::params_manager::ossec_syscheck_template,
-  $ossec_default_commands_template              = $wazuh::params_manager::ossec_default_commands_template,
-  $ossec_localfile_template                     = $wazuh::params_manager::ossec_localfile_template,
-  $ossec_ruleset_template                       = $wazuh::params_manager::ossec_ruleset_template,
-  $ossec_auth_template                          = $wazuh::params_manager::ossec_auth_template,
-  $ossec_cluster_template                       = $wazuh::params_manager::ossec_cluster_template,
-  $ossec_active_response_template               = $wazuh::params_manager::ossec_active_response_template,
-  $ossec_syslog_output_template                 = $wazuh::params_manager::ossec_syslog_output_template,
+  Array[String[1], 1] $indexer_hosts = ['https://127.0.0.1:9200'],
+  Array[Stdlib::Absolutepath] $indexer_ssl_certificate_authorities = ['/etc/wazuh-manager/certs/indexer-ca.pem'],
+  Optional[Stdlib::Absolutepath] $indexer_ssl_certificate = undef,
+  Optional[Stdlib::Absolutepath] $indexer_ssl_key = undef,
 
-  # active-response
-  $ossec_active_response_command                =  $wazuh::params_manager::active_response_command,
-  $ossec_active_response_location               =  $wazuh::params_manager::active_response_location,
-  $ossec_active_response_level                  =  $wazuh::params_manager::active_response_level,
-  $ossec_active_response_agent_id               =  $wazuh::params_manager::active_response_agent_id,
-  $ossec_active_response_rules_id               =  $wazuh::params_manager::active_response_rules_id,
-  $ossec_active_response_timeout                =  $wazuh::params_manager::active_response_timeout,
-  $ossec_active_response_repeated_offenders     =  $wazuh::params_manager::active_response_repeated_offenders,
-
-  ## Rootcheck
-
-  $ossec_rootcheck_disabled             = $wazuh::params_manager::ossec_rootcheck_disabled,
-  $ossec_rootcheck_check_files          = $wazuh::params_manager::ossec_rootcheck_check_files,
-  $ossec_rootcheck_check_trojans        = $wazuh::params_manager::ossec_rootcheck_check_trojans,
-  $ossec_rootcheck_check_dev            = $wazuh::params_manager::ossec_rootcheck_check_dev,
-  $ossec_rootcheck_check_sys            = $wazuh::params_manager::ossec_rootcheck_check_sys,
-  $ossec_rootcheck_check_pids           = $wazuh::params_manager::ossec_rootcheck_check_pids,
-  $ossec_rootcheck_check_ports          = $wazuh::params_manager::ossec_rootcheck_check_ports,
-  $ossec_rootcheck_check_if             = $wazuh::params_manager::ossec_rootcheck_check_if,
-  $ossec_rootcheck_frequency            = $wazuh::params_manager::ossec_rootcheck_frequency,
-  $ossec_rootcheck_ignore_list          = $wazuh::params_manager::ossec_rootcheck_ignore_list,
-  $ossec_rootcheck_ignore_sregex_list   = $wazuh::params_manager::ossec_rootcheck_ignore_sregex_list,
-  $ossec_rootcheck_rootkit_files        = $wazuh::params_manager::ossec_rootcheck_rootkit_files,
-  $ossec_rootcheck_rootkit_trojans      = $wazuh::params_manager::ossec_rootcheck_rootkit_trojans,
-  $ossec_rootcheck_skip_nfs             = $wazuh::params_manager::ossec_rootcheck_skip_nfs,
-  $ossec_rootcheck_system_audit         = $wazuh::params_manager::ossec_rootcheck_system_audit,
-
-  # SCA
-  ## Amazon
-  $sca_amazon_enabled = $wazuh::params_manager::sca_amazon_enabled,
-  $sca_amazon_scan_on_start = $wazuh::params_manager::sca_amazon_scan_on_start,
-  $sca_amazon_interval = $wazuh::params_manager::sca_amazon_interval,
-  $sca_amazon_skip_nfs = $wazuh::params_manager::sca_amazon_skip_nfs,
-  $sca_amazon_policies = $wazuh::params_manager::sca_amazon_policies,
-
-  ## RHEL
-  $sca_rhel_enabled = $wazuh::params_manager::sca_rhel_enabled,
-  $sca_rhel_scan_on_start = $wazuh::params_manager::sca_rhel_scan_on_start,
-  $sca_rhel_interval = $wazuh::params_manager::sca_rhel_interval,
-  $sca_rhel_skip_nfs = $wazuh::params_manager::sca_rhel_skip_nfs,
-  $sca_rhel_policies = $wazuh::params_manager::sca_rhel_policies,
-
-  ## <Linux else>
-  $sca_else_enabled = $wazuh::params_manager::sca_else_enabled,
-  $sca_else_scan_on_start = $wazuh::params_manager::sca_else_scan_on_start,
-  $sca_else_interval = $wazuh::params_manager::sca_else_interval,
-  $sca_else_skip_nfs = $wazuh::params_manager::sca_else_skip_nfs,
-  $sca_else_policies = $wazuh::params_manager::sca_else_policies,
-
-  ## Wodles
-
-  #openscap
-  $wodle_openscap_disabled              = $wazuh::params_manager::wodle_openscap_disabled,
-  $wodle_openscap_timeout               = $wazuh::params_manager::wodle_openscap_timeout,
-  $wodle_openscap_interval              = $wazuh::params_manager::wodle_openscap_interval,
-  $wodle_openscap_scan_on_start         = $wazuh::params_manager::wodle_openscap_scan_on_start,
-
-  #cis-cat
-  $wodle_ciscat_disabled                = $wazuh::params_manager::wodle_ciscat_disabled,
-  $wodle_ciscat_timeout                 = $wazuh::params_manager::wodle_ciscat_timeout,
-  $wodle_ciscat_interval                = $wazuh::params_manager::wodle_ciscat_interval,
-  $wodle_ciscat_scan_on_start           = $wazuh::params_manager::wodle_ciscat_scan_on_start,
-  $wodle_ciscat_java_path               = $wazuh::params_manager::wodle_ciscat_java_path,
-  $wodle_ciscat_ciscat_path             = $wazuh::params_manager::wodle_ciscat_ciscat_path,
-
-  #osquery
-  $wodle_osquery_disabled               = $wazuh::params_manager::wodle_osquery_disabled,
-  $wodle_osquery_run_daemon             = $wazuh::params_manager::wodle_osquery_run_daemon,
-  $wodle_osquery_log_path               = $wazuh::params_manager::wodle_osquery_log_path,
-  $wodle_osquery_config_path            = $wazuh::params_manager::wodle_osquery_config_path,
-  $wodle_osquery_add_labels             = $wazuh::params_manager::wodle_osquery_add_labels,
-
-  #syscollector
-  $wodle_syscollector_disabled          = $wazuh::params_manager::wodle_syscollector_disabled,
-  $wodle_syscollector_interval          = $wazuh::params_manager::wodle_syscollector_interval,
-  $wodle_syscollector_scan_on_start     = $wazuh::params_manager::wodle_syscollector_scan_on_start,
-  $wodle_syscollector_hardware          = $wazuh::params_manager::wodle_syscollector_hardware,
-  $wodle_syscollector_os                = $wazuh::params_manager::wodle_syscollector_os,
-  $wodle_syscollector_network           = $wazuh::params_manager::wodle_syscollector_network,
-  $wodle_syscollector_packages          = $wazuh::params_manager::wodle_syscollector_packages,
-  $wodle_syscollector_ports             = $wazuh::params_manager::wodle_syscollector_ports,
-  $wodle_syscollector_processes         = $wazuh::params_manager::wodle_syscollector_processes,
-
-  #docker-listener
-  $wodle_docker_listener_disabled       = $wazuh::params_manager::wodle_docker_listener_disabled,
-
-  #vulnerability-detection
-  $vulnerability_detection_enabled                  = $wazuh::params_manager::vulnerability_detection_enabled,
-  $vulnerability_detection_index_status             = $wazuh::params_manager::vulnerability_detection_index_status,
-  $vulnerability_detection_feed_update_interval     = $wazuh::params_manager::vulnerability_detection_feed_update_interval,
-
-  #vulnerability-indexer
-  $vulnerability_indexer_enabled            = $wazuh::params_manager::vulnerability_indexer_enabled,
-  $vulnerability_indexer_hosts_host         = $wazuh::params_manager::vulnerability_indexer_hosts_host,
-  $vulnerability_indexer_hosts_port         = $wazuh::params_manager::vulnerability_indexer_hosts_port,
-  $vulnerability_indexer_username           = $wazuh::params_manager::vulnerability_indexer_username,
-  $vulnerability_indexer_password           = $wazuh::params_manager::vulnerability_indexer_password,
-  $vulnerability_indexer_ssl_ca             = $wazuh::params_manager::vulnerability_indexer_ssl_ca,
-  $vulnerability_indexer_ssl_certificate    = $wazuh::params_manager::vulnerability_indexer_ssl_certificate,
-  $vulnerability_indexer_ssl_key            = $wazuh::params_manager::vulnerability_indexer_ssl_key,
-
-  # syslog
-  Boolean $syslog_output                = $wazuh::params_manager::syslog_output,
-  $syslog_output_level                  = $wazuh::params_manager::syslog_output_level,
-  $syslog_output_port                   = $wazuh::params_manager::syslog_output_port,
-  $syslog_output_server                 = $wazuh::params_manager::syslog_output_server,
-  $syslog_output_format                 = $wazuh::params_manager::syslog_output_format,
-
-  # syslog input
-  Boolean $syslog_receiver                                                = false,
-  # Array with join would be cleaner
-  # multi entry with ,
-  Array[Stdlib::IP::Address::CIDR] $syslog_receiver_allowed_ips           = ['0.0.0.0/0'],
-  Variant[Stdlib::IP::Address, Enum['0.0.0.0']] $syslog_receiver_local_ip = '0.0.0.0',
-
-  # Authd configuration
-  $ossec_auth_disabled                  = $wazuh::params_manager::ossec_auth_disabled,
-  $ossec_auth_port                      = $wazuh::params_manager::ossec_auth_port,
-  $ossec_auth_use_source_ip             = $wazuh::params_manager::ossec_auth_use_source_ip,
-  $ossec_auth_force_enabled             = $wazuh::params_manager::ossec_auth_force_enabled,
-  $ossec_auth_force_key_mismatch        = $wazuh::params_manager::ossec_auth_force_key_mismatch,
-  $ossec_auth_force_disc_time           = $wazuh::params_manager::ossec_auth_force_disc_time,
-  $ossec_auth_force_after_reg_time      = $wazuh::params_manager::ossec_auth_force_after_reg_time,
-  $ossec_auth_purgue                    = $wazuh::params_manager::ossec_auth_purgue,
-  $ossec_auth_use_password              = $wazuh::params_manager::ossec_auth_use_password,
-  $ossec_auth_limit_maxagents           = $wazuh::params_manager::ossec_auth_limit_maxagents,
-  $ossec_auth_ciphers                   = $wazuh::params_manager::ossec_auth_ciphers,
-  $ossec_auth_ssl_verify_host           = $wazuh::params_manager::ossec_auth_ssl_verify_host,
-  $ossec_auth_ssl_manager_cert          = $wazuh::params_manager::ossec_auth_ssl_manager_cert,
-  $ossec_auth_ssl_manager_key           = $wazuh::params_manager::ossec_auth_ssl_manager_key,
-  $ossec_auth_ssl_auto_negotiate        = $wazuh::params_manager::ossec_auth_ssl_auto_negotiate,
-
-  # syscheck
-  $ossec_syscheck_disabled              = $wazuh::params_manager::ossec_syscheck_disabled,
-  $ossec_syscheck_frequency             = $wazuh::params_manager::ossec_syscheck_frequency,
-  $ossec_syscheck_scan_on_start         = $wazuh::params_manager::ossec_syscheck_scan_on_start,
-  $ossec_syscheck_auto_ignore           = $wazuh::params_manager::ossec_syscheck_auto_ignore,
-  $ossec_syscheck_directories_1         = $wazuh::params_manager::ossec_syscheck_directories_1,
-  $ossec_syscheck_directories_2         = $wazuh::params_manager::ossec_syscheck_directories_2,
-  $ossec_syscheck_whodata_directories_1            = $wazuh::params_manager::ossec_syscheck_whodata_directories_1,
-  $ossec_syscheck_realtime_directories_1           = $wazuh::params_manager::ossec_syscheck_realtime_directories_1,
-  $ossec_syscheck_whodata_directories_2            = $wazuh::params_manager::ossec_syscheck_whodata_directories_2,
-  $ossec_syscheck_realtime_directories_2           = $wazuh::params_manager::ossec_syscheck_realtime_directories_2,
-  $ossec_syscheck_ignore_list           = $wazuh::params_manager::ossec_syscheck_ignore_list,
-
-  $ossec_syscheck_ignore_type_1         = $wazuh::params_manager::ossec_syscheck_ignore_type_1,
-  $ossec_syscheck_ignore_type_2         = $wazuh::params_manager::ossec_syscheck_ignore_type_2,
-  $ossec_syscheck_process_priority             = $wazuh::params_manager::ossec_syscheck_process_priority,
-  $ossec_syscheck_synchronization_enabled      = $wazuh::params_manager::ossec_syscheck_synchronization_enabled,
-  $ossec_syscheck_synchronization_interval     = $wazuh::params_manager::ossec_syscheck_synchronization_interval,
-  $ossec_syscheck_synchronization_max_eps      = $wazuh::params_manager::ossec_syscheck_synchronization_max_eps,
-  $ossec_syscheck_synchronization_max_interval = $wazuh::params_manager::ossec_syscheck_synchronization_max_interval,
-
-  $ossec_syscheck_nodiff                = $wazuh::params_manager::ossec_syscheck_nodiff,
-  $ossec_syscheck_skip_nfs              = $wazuh::params_manager::ossec_syscheck_skip_nfs,
-
-  # Cluster
-
-  $ossec_cluster_name                   = $wazuh::params_manager::ossec_cluster_name,
-  $ossec_cluster_node_name              = $wazuh::params_manager::ossec_cluster_node_name,
-  $ossec_cluster_node_type              = $wazuh::params_manager::ossec_cluster_node_type,
-  $ossec_cluster_key                    = $wazuh::params_manager::ossec_cluster_key,
-  $ossec_cluster_port                   = $wazuh::params_manager::ossec_cluster_port,
-  $ossec_cluster_bind_addr              = $wazuh::params_manager::ossec_cluster_bind_addr,
-  $ossec_cluster_nodes                  = $wazuh::params_manager::ossec_cluster_nodes,
-  $ossec_cluster_hidden                 = $wazuh::params_manager::ossec_cluster_hidden,
-  $ossec_cluster_disabled               = $wazuh::params_manager::ossec_cluster_disabled,
-
-  #----- End of ossec.conf parameters -------
-
-  $ossec_cluster_enable_firewall        = $wazuh::params_manager::ossec_cluster_enable_firewall,
-
-  $ossec_prefilter                      = $wazuh::params_manager::ossec_prefilter,
-  $ossec_integratord_enabled            = $wazuh::params_manager::ossec_integratord_enabled,
-
-  $manage_client_keys                   = $wazuh::params_manager::manage_client_keys,
-  $agent_auth_password                  = $wazuh::params_manager::agent_auth_password,
-  $ar_repeated_offenders                = $wazuh::params_manager::ar_repeated_offenders,
-
-  $local_decoder_template               = $wazuh::params_manager::local_decoder_template,
-  Array $decoder_exclude                = $wazuh::params_manager::decoder_exclude,
-  $local_rules_template                 = $wazuh::params_manager::local_rules_template,
-  Array $rule_exclude                   = $wazuh::params_manager::rule_exclude,
-  $shared_agent_template                = $wazuh::params_manager::shared_agent_template,
-
-  Boolean $wazuh_manager_verify_manager = $wazuh::params_manager::wazuh_manager_verify_manager_ssl,
-  Optional[String] $wazuh_manager_server_crt = $wazuh::params_manager::wazuh_manager_server_crt,
-  Optional[String] $wazuh_manager_server_key = $wazuh::params_manager::wazuh_manager_server_key,
-
-  $ossec_local_files                    = $wazuh::params_manager::default_local_files,
-
-  # API
-
-  $wazuh_api_host                           = $wazuh::params_manager::wazuh_api_host,
-
-  $wazuh_api_port                           = $wazuh::params_manager::wazuh_api_port,
-  $wazuh_api_file                           = $wazuh::params_manager::wazuh_api_file,
-
-  $wazuh_api_https_enabled                  = $wazuh::params_manager::wazuh_api_https_enabled,
-  $wazuh_api_https_key                      = $wazuh::params_manager::wazuh_api_https_key,
-
-  $wazuh_api_https_cert                     = $wazuh::params_manager::wazuh_api_https_cert,
-  $wazuh_api_https_use_ca                   = $wazuh::params_manager::wazuh_api_https_use_ca,
-  $wazuh_api_https_ca                       = $wazuh::params_manager::wazuh_api_https_ca,
-  $wazuh_api_logs_level                     = $wazuh::params_manager::wazuh_api_logs_level,
-  $wazuh_api_logs_format                    = $wazuh::params_manager::wazuh_api_logs_format,
-  $wazuh_api_ssl_ciphers                    = $wazuh::params_manager::wazuh_api_ssl_ciphers,
-  $wazuh_api_ssl_protocol                   = $wazuh::params_manager::wazuh_api_ssl_protocol,
-
-  $wazuh_api_cors_enabled                   = $wazuh::params_manager::wazuh_api_cors_enabled,
-  $wazuh_api_cors_source_route              = $wazuh::params_manager::wazuh_api_cors_source_route,
-  $wazuh_api_cors_expose_headers            = $wazuh::params_manager::wazuh_api_cors_expose_headers,
-
-  $wazuh_api_cors_allow_credentials         = $wazuh::params_manager::wazuh_api_cors_allow_credentials,
-
-  $wazuh_api_access_max_login_attempts      = $wazuh::params_manager::wazuh_api_access_max_login_attempts,
-  $wazuh_api_access_block_time              = $wazuh::params_manager::wazuh_api_access_block_time,
-  $wazuh_api_access_max_request_per_minute  = $wazuh::params_manager::wazuh_api_access_max_request_per_minute,
-  $wazuh_api_drop_privileges                = $wazuh::params_manager::wazuh_api_drop_privileges,
-  $wazuh_api_experimental_features          = $wazuh::params_manager::wazuh_api_experimental_features,
-
-  $remote_commands_localfile                = $wazuh::params_manager::remote_commands_localfile,
-  $remote_commands_localfile_exceptions     = $wazuh::params_manager::remote_commands_localfile_exceptions,
-  $remote_commands_wodle                    = $wazuh::params_manager::remote_commands_wodle,
-  $remote_commands_wodle_exceptions         = $wazuh::params_manager::remote_commands_wodle_exceptions,
-  $limits_eps                               = $wazuh::params_manager::limits_eps,
-
-  $wazuh_api_template                       = $wazuh::params_manager::wazuh_api_template,
-
-  # O365 / MS_Graph
-  Hash[String, Wazuh::Office365] $office365 = {},
-  Hash[String, Wazuh::MS_Graph] $ms_graph = {},
-) inherits wazuh::params_manager {
-  ## Determine which kernel and family puppet is running on. Will be used on _localfile, _rootcheck, _syscheck & _sca
-
-  if ($facts['kernel'] == 'windows') {
-    $kernel = 'Linux'
-  } else {
-    $kernel = 'Linux'
-    if ($facts['os']['family'] == 'Debian') {
-      $os_family = 'debian'
-    } else {
-      $os_family = 'centos'
-    }
+  Hash $config = {},
+  Hash[String[1], Data] $api_settings = { 'host' => ['127.0.0.1', '::1'] },
+  Hash[String[1], Scalar] $internal_options = {},
+  Optional[String] $shared_agent_conf = undef,
+  Boolean $manage_firewall = false,
+) {
+  if $facts['kernel'] != 'Linux' {
+    fail('The Wazuh manager runs on Linux only')
   }
 
-  if ( $ossec_syscheck_whodata_directories_1 == 'yes' ) or ( $ossec_syscheck_whodata_directories_2 == 'yes' ) {
-    case $facts['os']['name'] {
-      'Debian', 'debian', 'Ubuntu', 'ubuntu': {
-        package { 'Installing Auditd...':
-          name => 'auditd',
-        }
-      }
-      default: {
-        package { 'Installing Audit...':
-          name => 'audit',
-        }
-      }
+  $home = '/var/wazuh-manager'
+  $config_dir = '/etc/wazuh-manager'
+  $config_file = "${config_dir}/wazuh-manager.conf"
+  $version_install = wazuh::package_version($version, $revision)
+
+  # Values the package reads before it generates anything.
+  $env = wazuh::env_file({
+      'WAZUH_MANAGER_REMOTED_CERT_SANS' => $remoted_cert_sans.empty ? { true => undef, default => $remoted_cert_sans.join(',') },
+      'WAZUH_MANAGER_APID_CERT_SANS'    => $apid_cert_sans.empty ? { true => undef, default => $apid_cert_sans.join(',') },
+      'WAZUH_MANAGER_API_PASSWORD'      => $api_password.then |$p| { wazuh::assert_password('api_password', $p) },
+      'WAZUH_MANAGER_WUI_PASSWORD'      => $wui_password.then |$p| { wazuh::assert_password('wui_password', $p) },
+      'WAZUH_INDEXER_MANAGER_PASSWORD'  => $indexer_password.then |$p| { wazuh::assert_password('indexer_password', $p) },
+  })
+
+  unless $env.empty {
+    # The package owns the directory's final owner and mode: create it only.
+    exec { "create ${config_dir}":
+      path    => ['/usr/bin', '/bin', '/usr/sbin', '/sbin'],
+      command => "install -d -m 0750 -o root -g root ${config_dir}",
+      creates => $config_dir,
     }
-    service { 'auditd':
-      ensure   => running,
-      enable   => true,
-      provider => 'systemd',
+    -> file { "${config_dir}/local.env":
+      ensure    => file,
+      owner     => 'root',
+      group     => 'root',
+      mode      => '0600',
+      content   => Sensitive($env),
+      show_diff => false,
+      before    => Package['wazuh-manager'],
     }
   }
-
-  # This allows arrays of integers, sadly
-  if ($ossec_emailnotification) {
-    if $ossec_smtp_server == undef {
-      fail('$ossec_emailnotification is enabled but $smtp_server was not set')
-    }
-  }
-
-  if $facts['os']['family'] == 'windows' {
-    fail('The ossec module does not yet support installing the OSSEC HIDS server on Windows')
-  }
-
-  # assign version according to the package manager
-  case $facts['os']['family'] {
-    'Debian': {
-      $server_version_install = "${server_package_version}-${server_package_revision}"
-    }
-    'Linux', 'RedHat', default: {
-      $server_version_install = $server_package_version
-    }
-  }
-
-  # Install and configure Wazuh-manager package
 
   if $facts['os']['family'] == 'Debian' {
     apt::pin { 'wazuh-manager':
-      packages => $wazuh::params_manager::server_package,
+      packages => $package,
       priority => 1001,
-      version  => $server_version_install,
+      version  => $version_install,
       notify   => Class['apt::update'],
     }
   }
 
-  package { $wazuh::params_manager::server_package:
-    ensure  => $server_version_install, # lint:ignore:security_package_pinned_version
+  package { 'wazuh-manager':
+    ensure => $version_install,
+    name   => $package,
   }
 
-  file {
-    default:
-      owner   => $wazuh::params_manager::config_owner,
-      group   => $wazuh::params_manager::config_group,
-      mode    => $wazuh::params_manager::config_mode,
-      notify  => Service[$wazuh::params_manager::server_service],
-      require => Package[$wazuh::params_manager::server_package];
-    $wazuh::params_manager::shared_agent_config_file:
-      validate_cmd => $wazuh::params_manager::validate_cmd_conf,
-      content      => template($shared_agent_template);
-    # '/var/ossec/etc/rules/local_rules.xml':
-    #   content      => template($local_rules_template);
-    # '/var/ossec/etc/decoders/local_decoder.xml':
-    #   content      => template($local_decoder_template);
-    $wazuh::params_manager::processlist_file:
-      content      => template('wazuh/process_list.erb');
+  # wazuh-manager.conf
+  $indexer_ssl = {
+    'certificate_authorities' => $indexer_ssl_certificate_authorities,
+    'certificate'             => $indexer_ssl_certificate,
+    'key'                     => $indexer_ssl_key,
   }
 
-  service { $wazuh::params_manager::server_service:
-    ensure    => running,
-    enable    => true,
-    hasstatus => $wazuh::params_manager::service_has_status,
-    pattern   => $wazuh::params_manager::server_service,
-    provider  => $wazuh::params_manager::ossec_service_provider,
-    require   => Package[$wazuh::params_manager::server_package],
+  $base_config = {
+    'global'                  => {
+      'agents_disconnection_time' => $agents_disconnection_time,
+    },
+    'logging'                 => {
+      'log_format' => $log_format,
+    },
+    'remote'                  => {
+      'https'  => {
+        'port'          => $remote_https_port,
+        'bind_addr'     => $remote_https_bind_addr,
+        'global_prefix' => $remote_https_global_prefix,
+      },
+      'legacy' => {
+        'enabled'  => $remote_legacy_enabled,
+        'port'     => $remote_legacy_port,
+        'protocol' => $remote_legacy_protocol,
+        'local_ip' => $remote_legacy_local_ip,
+      },
+    },
+    'auth'                    => {
+      'disabled'          => $auth_disabled,
+      'port'              => $auth_port,
+      'use_source_ip'     => $auth_use_source_ip,
+      'purge'             => $auth_purge,
+      'use_password'      => $auth_use_password,
+      'legacy_enrollment' => $auth_legacy_enrollment,
+    },
+    'vulnerability-detection' => {
+      'enabled'              => $vulnerability_detection_enabled,
+      'feed-update-interval' => $vulnerability_detection_feed_update_interval,
+    },
+    'indexer'                 => {
+      'hosts' => $indexer_hosts,
+      'ssl'   => $indexer_ssl.filter |$k, $v| { $v != undef },
+    },
+    'cluster'                 => {
+      'name'      => $cluster_name,
+      'node_name' => $cluster_node_name,
+      'node_type' => $cluster_node_type,
+      'key'       => $cluster_key,
+      'port'      => $cluster_port,
+      'bind_addr' => $cluster_bind_addr,
+      'nodes'     => $cluster_nodes,
+    },
   }
 
-  ## Declaring variables for localfile and wodles generation
+  $manager_config = deep_merge($base_config, $config)
 
-  case $facts['os']['name'] {
-    'RedHat', 'OracleLinux':{
-      $apply_template_os = 'rhel'
-      $rhel_version = $facts['os']['release']['major']
-    }
-    'Debian', 'debian', 'Ubuntu', 'ubuntu':{
-      $apply_template_os = 'debian'
-      if ( $facts['os']['distro']['codename'] == 'wheezy') or ($facts['os']['distro']['codename'] == 'jessie') {
-        $debian_additional_templates = 'yes'
-      }
-    }
-    'Amazon': {
-      $apply_template_os = 'amazon'
-    }
-    'CentOS','Centos','centos':{
-      $apply_template_os = 'centos'
-    } 'Rocky':{
-      $apply_template_os = 'rhel'
-      if ( $facts['os']['release']['full'] =~ /^10.*/ ) {
-        $rhel_version = '10'
-      }
-      elsif ( $facts['os']['release']['full'] =~ /^9.*/ ) {
-        $rhel_version = '9'
-      }
-      elsif ( $facts['os']['release']['full'] =~ /^8.*/ ) {
-        $rhel_version = '8'
-      }
-    }
-    default: { fail('This ossec module has not been tested on your distribution') }
+  file { $config_file:
+    ensure       => file,
+    owner        => 'root',
+    group        => 'wazuh-manager',
+    mode         => '0660',
+    content      => Sensitive("<!-- Managed by Puppet (wazuh::manager). -->\n<wazuh_config>\n${wazuh::manager_xml($manager_config)}</wazuh_config>\n"),
+    show_diff    => false,
+    validate_cmd => "${home}/bin/wazuh-manager-conf -f % validate",
+    require      => Package['wazuh-manager'],
+    notify       => Service['wazuh-manager'],
   }
 
-  concat { 'manager_ossec.conf':
-    path    => $wazuh::params_manager::config_file,
-    owner   => $wazuh::params_manager::config_owner,
-    group   => $wazuh::params_manager::config_group,
-    mode    => $wazuh::params_manager::config_mode,
-    require => Package[$wazuh::params_manager::server_package],
-    notify  => Service[$wazuh::params_manager::server_service],
-  }
-  concat::fragment {
-    'ossec.conf_header':
-      target  => 'manager_ossec.conf',
-      order   => '00',
-      content => "<ossec_config>\n";
-    'ossec.conf_main':
-      target  => 'manager_ossec.conf',
-      order   => '01',
-      content => template($ossec_manager_template);
-  }
-
-  if $syslog_receiver {
-    concat::fragment {
-      'ossec.conf_syslog_receiver':
-        target  => 'manager_ossec.conf',
-        content => epp("${module_name}/fragments/_syslog_receiver.epp", {
-            'allowed_ips' => $syslog_receiver_allowed_ips,
-            'local_ip'    => $syslog_receiver_local_ip,
-        }),
+  if $authd_password != undef {
+    $authd_clear = $authd_password ? {
+      Sensitive => $authd_password.unwrap,
+      default   => $authd_password,
     }
-  }
-
-  if ($syslog_output == true) {
-    concat::fragment {
-      'ossec.conf_syslog_output':
-        target  => 'manager_ossec.conf',
-        content => template($ossec_syslog_output_template);
+    if $authd_clear.length < 16 {
+      fail('authd_password: Wazuh 5.0 needs an enrollment password of at least 16 bytes')
     }
-  }
-
-  if($configure_rootcheck == true) {
-    concat::fragment {
-      'ossec.conf_rootcheck':
-        order   => 10,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_rootcheck_template);
-    }
-  }
-
-  if ($configure_wodle_openscap == true) {
-    concat::fragment {
-      'ossec.conf_wodle_openscap':
-        order   => 15,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_wodle_openscap_template);
-    }
-  }
-  if ($configure_wodle_cis_cat == true) {
-    concat::fragment {
-      'ossec.conf_wodle_ciscat':
-        order   => 20,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_wodle_cis_cat_template);
-    }
-  }
-  if ($configure_wodle_osquery== true) {
-    concat::fragment {
-      'ossec.conf_wodle_osquery':
-        order   => 25,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_wodle_osquery_template);
-    }
-  }
-  if ($configure_wodle_syscollector == true) {
-    concat::fragment {
-      'ossec.conf_wodle_syscollector':
-        order   => 30,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_wodle_syscollector_template);
-    }
-  }
-  if ($configure_wodle_docker_listener == true) {
-    concat::fragment {
-      'ossec.conf_wodle_docker_listener':
-        order   => 30,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_wodle_docker_listener_template);
-    }
-  }
-  if ($configure_sca == true) {
-    concat::fragment {
-      'ossec.conf_sca':
-        order   => 40,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_sca_template);
-    }
-  }
-  if($configure_vulnerability_detection == true) {
-    concat::fragment {
-      'ossec.conf_vulnerability_detection':
-        order   => 45,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_vulnerability_detection_template);
-    }
-  }
-  if($configure_vulnerability_detection == true) or ($configure_vulnerability_indexer == true) {
-    concat::fragment {
-      'ossec.conf_vulnerability_indexer':
-        order   => 49,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_vulnerability_indexer_template);
-    }
-  }
-  if($configure_syscheck == true) {
-    concat::fragment {
-      'ossec.conf_syscheck':
-        order   => 55,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_syscheck_template);
-    }
-  }
-  if ($configure_command == true) {
-    concat::fragment {
-      'ossec.conf_command':
-        order   => 60,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_default_commands_template);
-    }
-  }
-  if ($configure_localfile == true) {
-    concat::fragment {
-      'ossec.conf_localfile':
-        order   => 65,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_localfile_template);
-    }
-  }
-  if($configure_ruleset == true) {
-    concat::fragment {
-      'ossec.conf_ruleset':
-        order   => 75,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_ruleset_template);
-    }
-  }
-  if ($configure_auth == true) {
-    concat::fragment {
-      'ossec.conf_auth':
-        order   => 80,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_auth_template);
-    }
-  }
-  if ($configure_cluster == true) {
-    concat::fragment {
-      'ossec.conf_cluster':
-        order   => 85,
-        target  => 'manager_ossec.conf',
-        content => template($ossec_cluster_template);
-    }
-  }
-
-  $office365.each|$id, $cfg| {
-    concat::fragment { "ossec.conf_office365_${id}":
-      target  => 'manager_ossec.conf',
-      content => epp("${module_name}/fragments/_office365.epp", $cfg),
-    }
-  }
-
-  $ms_graph.each|$id, $cfg| {
-    concat::fragment { "ossec.conf_ms_graph_${id}":
-      target  => 'manager_ossec.conf',
-      content => epp("${module_name}/fragments/_ms_graph.epp", $cfg),
-    }
-  }
-
-  if ($configure_active_response == true) {
-    wazuh::activeresponse { 'active-response configuration':
-      active_response_command            => $ossec_active_response_command,
-      active_response_location           => $ossec_active_response_location,
-      active_response_level              => $ossec_active_response_level,
-      active_response_agent_id           => $ossec_active_response_agent_id,
-      active_response_rules_id           => $ossec_active_response_rules_id,
-      active_response_timeout            => $ossec_active_response_timeout,
-      active_response_repeated_offenders => $ossec_active_response_repeated_offenders,
-      order_arg                          => 90,
-    }
-  }
-  concat::fragment {
-    'ossec.conf_footer':
-      target  => 'manager_ossec.conf',
-      order   => 99,
-      content => "</ossec_config>\n";
-  }
-
-  exec { 'Generate the wazuh-keystore (username)':
-    path    => ['/var/ossec/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'],
-    command => "wazuh-keystore -f indexer -k username -v ${vulnerability_indexer_username}",
-  }
-
-  exec { 'Generate the wazuh-keystore (password)':
-    path    => ['/var/ossec/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'],
-    command => "wazuh-keystore -f indexer -k password -v ${vulnerability_indexer_password}",
-  }
-
-  if ( $manage_client_keys == 'yes') {
-    # TODO: ensure the authd service is started if manage_client_keys == authd
-    # (see https://github.com/wazuh/wazuh/issues/80)
-
-    file { $wazuh::params_manager::authd_pass_file:
-      owner     => $wazuh::params_manager::keys_owner,
-      group     => $wazuh::params_manager::keys_group,
-      mode      => $wazuh::params_manager::keys_mode,
-      content   => $agent_auth_password,
+    file { "${config_dir}/authd.pass":
+      ensure    => file,
+      owner     => 'wazuh-manager',
+      group     => 'wazuh-manager',
+      mode      => '0640',
+      content   => Sensitive("${authd_clear}\n"),
       show_diff => false,
-      require   => Package[$wazuh::params_manager::server_package],
-      notify    => Service[$wazuh::params_manager::server_service],
+      require   => Package['wazuh-manager'],
+      notify    => Service['wazuh-manager'],
     }
   }
 
-  # https://documentation.wazuh.com/current/user-manual/registering/use-registration-service.html#verify-manager-via-ssl
-  if $wazuh_manager_verify_manager_ssl {
-    if ($wazuh_manager_server_crt != undef) and ($wazuh_manager_server_key != undef) {
-      file { '/var/ossec/etc/sslmanager.key':
-        content => $wazuh_manager_server_key,
-        owner   => 'root',
-        group   => 'wazuh',
-        mode    => '0640',
-        require => Package[$wazuh::params_manager::server_package],
-        notify  => Service[$wazuh::params_manager::server_service],
-      }
-
-      file { '/var/ossec/etc/sslmanager.cert':
-        content => $wazuh_manager_server_crt,
-        owner   => 'root',
-        group   => 'wazuh',
-        mode    => '0640',
-        require => Package[$wazuh::params_manager::server_package],
-        notify  => Service[$wazuh::params_manager::server_service],
-      }
+  $api_settings.each |String $key, Data $value| {
+    file_line { "api.yaml ${key}":
+      path    => "${home}/api/configuration/api.yaml",
+      line    => "${key}: ${stdlib::to_json($value)}",
+      match   => "^(# )?${key}:",
+      require => Package['wazuh-manager'],
+      notify  => Service['wazuh-manager'],
     }
   }
 
-  # Manage firewall
-  if $manage_firewall == true {
+  $internal_options.each |String $key, Scalar $value| {
+    file_line { "internal options ${key}":
+      path    => "${config_dir}/wazuh-manager-internal-options.conf",
+      line    => "${key}=${value}",
+      match   => "^${key.regsubst('\\.', '\\\\.', 'G')}=",
+      require => Package['wazuh-manager'],
+      notify  => Service['wazuh-manager'],
+    }
+  }
+
+  if $shared_agent_conf != undef {
+    file { "${config_dir}/shared/default/agent.conf":
+      ensure  => file,
+      owner   => 'wazuh-manager',
+      group   => 'wazuh-manager',
+      mode    => '0660',
+      content => $shared_agent_conf,
+      require => Package['wazuh-manager'],
+    }
+  }
+
+  # The 5.0 package is installed neither enabled nor started.
+  service { 'wazuh-manager':
+    ensure   => running,
+    enable   => true,
+    name     => $service,
+    provider => 'systemd',
+    require  => Package['wazuh-manager'],
+  }
+
+  if $manage_firewall {
     include firewall
-    firewall { '1514 wazuh-manager':
-      dport  => $ossec_remote_port,
-      proto  => $ossec_remote_protocol,
-      action => 'accept',
-      state  => [
-        'NEW',
-        'RELATED',
-        'ESTABLISHED',
-      ],
-    }
-  }
-  if $ossec_cluster_enable_firewall == 'yes' {
-    include firewall
-    firewall { '1516 wazuh-manager':
-      dport  => $ossec_cluster_port,
-      proto  => $ossec_remote_protocol,
-      action => 'accept',
-      state  => [
-        'NEW',
-        'RELATED',
-        'ESTABLISHED',
-      ],
-    }
-  }
 
-  if ( $ossec_syscheck_whodata_directories_1 == 'yes' ) or ( $ossec_syscheck_whodata_directories_2 == 'yes' ) {
-    exec { 'Ensure wazuh-fim rule is added to auditctl':
-      command => '/sbin/auditctl -l',
-      unless  => '/sbin/auditctl -l | grep wazuh_fim',
-      tries   => 2,
-    }
-  }
+    $legacy_enrollment = pick($auth_legacy_enrollment, $remote_legacy_enabled)
+    $ports = {
+      'https agents'      => $remote_https_port,
+      'legacy agents'     => $remote_legacy_enabled ? { true => $remote_legacy_port, default => undef },
+      'legacy enrollment' => ($legacy_enrollment and !$auth_disabled) ? { true => $auth_port, default => undef },
+      'cluster'           => $cluster_port,
+    }.filter |$k, $v| { $v != undef }
 
-  file { '/var/ossec/api/configuration/api.yaml':
-    owner   => 'root',
-    group   => 'wazuh',
-    mode    => '0640',
-    content => template('wazuh/wazuh_api_yml.erb'),
-    require => Package[$wazuh::params_manager::server_package],
-    notify  => Service[$wazuh::params_manager::server_service],
+    $ports.each |String $what, Stdlib::Port $port| {
+      firewall { "${port} wazuh-manager ${what}":
+        dport => $port,
+        proto => 'tcp',
+        jump  => 'accept',
+        state => ['NEW', 'RELATED', 'ESTABLISHED'],
+      }
+    }
   }
 }

@@ -1,0 +1,44 @@
+<%- |
+  Optional[Wazuh::Yesno]    $disabled,
+  Optional[Wazuh::Interval] $interval,
+  Optional[Wazuh::Yesno]    $scan_on_start,
+  Optional[Wazuh::Yesno]    $hardware,
+  Optional[Wazuh::Yesno]    $os,
+  Optional[Wazuh::Yesno]    $network,
+  Optional[Wazuh::Yesno]    $packages,
+  Optional[Wazuh::Yesno]    $ports,
+  Optional[Wazuh::Yesno]    $processes,
+  Optional[Wazuh::Yesno]    $hotfixes,
+| -%>
+<wodle name="syscollector">
+  <%- if $disabled { -%>
+  <disabled><%= $disabled %></disabled>
+  <%- } -%>
+  <%- if $interval { -%>
+  <interval><%= $interval %></interval>
+  <%- } -%>
+  <%- if $scan_on_start { -%>
+  <scan_on_start><%= $scan_on_start %></scan_on_start>
+  <%- } -%>
+  <%- if $hardware { -%>
+  <hardware><%= $hardware %></hardware>
+  <%- } -%>
+  <%- if $os { -%>
+  <os><%= $os %></os>
+  <%- } -%>
+  <%- if $network { -%>
+  <network><%= $network %></network>
+  <%- } -%>
+  <%- if $packages { -%>
+  <packages><%= $packages %></packages>
+  <%- } -%>
+  <%- if $ports { -%>
+  <ports all="yes"><%= $ports %></ports>
+  <%- } -%>
+  <%- if $processes { -%>
+  <processes><%= $processes %></processes>
+  <%- } -%>
+  <%- if $hotfixes { -%>
+  <hotfixes><%= $hotfixes %></hotfixes>
+  <%- } -%>
+</wodle>

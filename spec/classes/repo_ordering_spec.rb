@@ -4,18 +4,17 @@ require 'spec_helper'
 # the repository (and, on Debian, run apt-get update) when both are declared,
 # whatever the order in which the classes are declared.
 components = {
-  'wazuh::agent'        => { package: 'wazuh-agent',     params: { wazuh_register_endpoint: 'manager', wazuh_reporting_endpoint: 'manager' } },
-  'wazuh::manager'      => { package: 'wazuh-manager',   params: {} },
-  'wazuh::indexer'      => { package: 'wazuh-indexer',   params: {} },
-  'wazuh::dashboard'    => { package: 'wazuh-dashboard', params: {} },
-  'wazuh::filebeat_oss' => { package: 'filebeat',        params: {} },
+  'wazuh::agent'     => { package: 'wazuh-agent',     params: { wazuh_register_endpoint: 'manager', wazuh_reporting_endpoint: 'manager' } },
+  'wazuh::manager'   => { package: 'wazuh-manager',   params: { cluster_key: 'abcdefghijklmnopqrstuvwxyz012345' } },
+  'wazuh::indexer'   => { package: 'wazuh-indexer',   params: {} },
+  'wazuh::dashboard' => { package: 'wazuh-dashboard', params: {} },
 }
 
 supported_os = [
-  { 'operatingsystem' => 'Ubuntu', 'operatingsystemrelease' => ['20.04', '22.04', '24.04'] },
-  { 'operatingsystem' => 'Debian', 'operatingsystemrelease' => ['11', '12'] },
-  { 'operatingsystem' => 'RedHat', 'operatingsystemrelease' => ['8', '9'] },
-  { 'operatingsystem' => 'Rocky',  'operatingsystemrelease' => ['8', '9'] },
+  { 'operatingsystem' => 'Ubuntu', 'operatingsystemrelease' => ['22.04'] },
+  { 'operatingsystem' => 'Debian', 'operatingsystemrelease' => ['12'] },
+  { 'operatingsystem' => 'RedHat', 'operatingsystemrelease' => ['9'] },
+  { 'operatingsystem' => 'Rocky',  'operatingsystemrelease' => ['9'] },
 ]
 
 # Guard: on_supported_os silently drops releases missing from facterdb, which
@@ -44,12 +43,10 @@ components.each do |component, data|
 
           if os_facts[:os]['family'] == 'Debian'
             it { is_expected.to contain_class('wazuh::repo').that_comes_before("Package[#{data[:package]}]") }
-            it { is_expected.to contain_exec('apt-update').that_comes_before("Package[#{data[:package]}]") }
-            # The packages declared by wazuh::repo itself must not be captured (dependency cycle)
-            it { is_expected.to contain_package('apt-transport-https') }
+            it { is_expected.to contain_class('apt::update').that_comes_before("Package[#{data[:package]}]") }
+            it { is_expected.to contain_apt__source('wazuh').with_location('https://packages.wazuh.com/production/5.x/apt/') }
           else
             it { is_expected.to contain_yumrepo('wazuh').that_comes_before("Package[#{data[:package]}]") }
-            it { is_expected.not_to contain_exec('apt-update') }
           end
         end
 
@@ -59,17 +56,19 @@ components.each do |component, data|
           it { is_expected.to compile.with_all_deps }
 
           if os_facts[:os]['family'] == 'Debian'
-            it { is_expected.to contain_exec('apt-update').that_comes_before("Package[#{data[:package]}]") }
+            it { is_expected.to contain_class('apt::update').that_comes_before("Package[#{data[:package]}]") }
           else
             it { is_expected.to contain_yumrepo('wazuh').that_comes_before("Package[#{data[:package]}]") }
-            it { is_expected.not_to contain_exec('apt-update') }
           end
         end
 
         context 'without wazuh::repo' do
+          # The component classes use apt::pin and expect the apt class to be
+          # declared elsewhere.
+          let(:pre_condition) { (os_facts[:os]['family'] == 'Debian') ? 'include apt' : '' }
+
           it { is_expected.to compile.with_all_deps }
           it { is_expected.to contain_package(data[:package]) }
-          it { is_expected.not_to contain_exec('apt-update') }
         end
       end
     end

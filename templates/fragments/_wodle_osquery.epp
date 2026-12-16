@@ -1,0 +1,28 @@
+<%- |
+  Optional[Wazuh::Yesno] $disabled,
+  Optional[Wazuh::Yesno] $run_daemon,
+  Optional[String[1]]    $bin_path,
+  Optional[String[1]]    $log_path,
+  Optional[String[1]]    $config_path,
+  Optional[Wazuh::Yesno] $add_labels,
+| -%>
+<wodle name="osquery">
+  <%- if $disabled { -%>
+  <disabled><%= $disabled %></disabled>
+  <%- } -%>
+  <%- if $run_daemon { -%>
+  <run_daemon><%= $run_daemon %></run_daemon>
+  <%- } -%>
+  <%- if $bin_path { -%>
+  <bin_path><%= $bin_path %></bin_path>
+  <%- } -%>
+  <%- if $log_path { -%>
+  <log_path><%= $log_path %></log_path>
+  <%- } -%>
+  <%- if $config_path { -%>
+  <config_path><%= $config_path %></config_path>
+  <%- } -%>
+  <%- if $add_labels { -%>
+  <add_labels><%= $add_labels %></add_labels>
+  <%- } -%>
+</wodle>

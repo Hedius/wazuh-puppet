@@ -1,0 +1,28 @@
+<%- |
+  Optional[Wazuh::Yesno]    $disabled,
+  Optional[Wazuh::Interval] $timeout,
+  Optional[Wazuh::Interval] $interval,
+  Optional[Wazuh::Yesno]    $scan_on_start,
+  Optional[String[1]]       $java_path,
+  Optional[String[1]]       $ciscat_path,
+| -%>
+<wodle name="cis-cat">
+  <%- if $disabled { -%>
+  <disabled><%= $disabled %></disabled>
+  <%- } -%>
+  <%- if $timeout { -%>
+  <timeout><%= $timeout %></timeout>
+  <%- } -%>
+  <%- if $interval { -%>
+  <interval><%= $interval %></interval>
+  <%- } -%>
+  <%- if $scan_on_start { -%>
+  <scan-on-start><%= $scan_on_start %></scan-on-start>
+  <%- } -%>
+  <%- if $java_path { -%>
+  <java_path><%= $java_path %></java_path>
+  <%- } -%>
+  <%- if $ciscat_path { -%>
+  <ciscat_path><%= $ciscat_path %></ciscat_path>
+  <%- } -%>
+</wodle>
