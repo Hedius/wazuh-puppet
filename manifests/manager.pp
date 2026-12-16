@@ -13,9 +13,20 @@
 #   password of the indexer user `wazuh-manager` from `/etc/wazuh-indexer/export/`.
 #   Declare wazuh::indexer (and run wazuh::securityadmin) before this class.
 #
+# Cluster (or an indexer on another host): every node must trust one root CA
+# and share the passwords, and both must be in place before the package is
+# installed, or the package mints a CA of its own and the certificates placed
+# later are refused (`not issued by the manager's CA`). Give the same
+# `root_ca`, `api_password`, `wui_password` and `indexer_password` on every
+# node, the node's own `remoted` and `apid` pairs, every indexer in
+# `indexer_hosts`, and `cluster_node_type` `worker` on all nodes but the master.
+# The Server API runs on the master only; to reach it from a dashboard on
+# another host, set `api_settings` `host` to an address of the master.
+#
 # What this class manages:
-# * `/etc/wazuh-manager/local.env`, before the package, when SANs or
-#   passwords are given (read once, at installation).
+# * `/etc/wazuh-manager/local.env` and the certificates, before the package,
+#   when SANs, passwords or certificates are given (passwords and SANs are
+#   read once, at installation).
 # * `/etc/wazuh-manager/wazuh-manager.conf`, rendered whole from the parameters
 #   below plus `config`, and validated with `wazuh-manager-conf` before it is written.
 # * Optional: `authd.pass`, single keys of `api.yaml` and of the internal
@@ -42,6 +53,21 @@
 # @param indexer_password
 #   Password of the indexer user `wazuh-manager`. Only for a remote indexer: on an
 #   all-in-one host the package takes it from the indexer's export.
+# @param root_ca
+#   Root CA certificate of the deployment, placed in `ca/root-ca.pem` and as the
+#   agents' bundle `certs/root-ca.pem`. Required with the server pairs.
+# @param indexer_ca
+#   CA of the indexer, placed in `certs/indexer-ca.pem`. Defaults to `root_ca`.
+# @param remoted_cert
+#   Certificate of the agent listener (1517, and 1515 for legacy enrollment),
+#   placed in `certs/remoted.pem`. Extended key usage serverAuth; its SANs are
+#   the names the agents connect to.
+# @param remoted_key
+#   Key of `remoted_cert`.
+# @param apid_cert
+#   Certificate of the Server API (55000), placed in `certs/apid.pem`.
+# @param apid_key
+#   Key of `apid_cert`.
 # @param cluster_key
 #   32 letters or digits shared by every node of the cluster. Required.
 # @param cluster_name
@@ -130,6 +156,12 @@ class wazuh::manager (
   Optional[Wazuh::Secret] $api_password = undef,
   Optional[Wazuh::Secret] $wui_password = undef,
   Optional[Wazuh::Secret] $indexer_password = undef,
+  Optional[Wazuh::Certificate] $root_ca = undef,
+  Optional[Wazuh::Certificate] $indexer_ca = undef,
+  Optional[Wazuh::Certificate] $remoted_cert = undef,
+  Optional[Wazuh::Privatekey] $remoted_key = undef,
+  Optional[Wazuh::Certificate] $apid_cert = undef,
+  Optional[Wazuh::Privatekey] $apid_key = undef,
 
   String[1] $cluster_name = 'wazuh',
   String[1] $cluster_node_name = 'node01',
@@ -189,21 +221,80 @@ class wazuh::manager (
       'WAZUH_INDEXER_MANAGER_PASSWORD'  => $indexer_password.then |$p| { wazuh::assert_password('indexer_password', $p) },
   })
 
-  unless $env.empty {
+  # Certificates staged before the package: all of them or none.
+  $tls = {
+    'root_ca'      => $root_ca,
+    'remoted_cert' => $remoted_cert,
+    'remoted_key'  => $remoted_key,
+    'apid_cert'    => $apid_cert,
+    'apid_key'     => $apid_key,
+  }
+  $tls_given = $tls.filter |$k, $v| { $v != undef }
+  unless $tls_given.empty or $tls_given.length == $tls.length {
+    fail("wazuh::manager: give root_ca, remoted_cert, remoted_key, apid_cert and apid_key together; missing: ${($tls.keys - $tls_given.keys).join(', ')}")
+  }
+  if $indexer_ca != undef and $tls_given.empty {
+    fail('wazuh::manager: indexer_ca needs root_ca and the server pairs')
+  }
+
+  unless $env.empty and $tls_given.empty {
     # The package owns the directory's final owner and mode: create it only.
     exec { "create ${config_dir}":
       path    => ['/usr/bin', '/bin', '/usr/sbin', '/sbin'],
       command => "install -d -m 0750 -o root -g root ${config_dir}",
       creates => $config_dir,
     }
-    -> file { "${config_dir}/local.env":
+  }
+
+  unless $env.empty {
+    file { "${config_dir}/local.env":
       ensure    => file,
       owner     => 'root',
       group     => 'root',
       mode      => '0600',
       content   => Sensitive($env),
       show_diff => false,
+      require   => Exec["create ${config_dir}"],
       before    => Package['wazuh-manager'],
+    }
+  }
+
+  unless $tls_given.empty {
+    # Paths, owners and modes of the clusterized deployment guide. The package
+    # gives the files in certs/ the group of its service.
+    file { "${config_dir}/ca":
+      ensure  => directory,
+      owner   => 'root',
+      group   => 'root',
+      mode    => '0700',
+      require => Exec["create ${config_dir}"],
+      before  => Package['wazuh-manager'],
+    }
+    file { "${config_dir}/certs":
+      ensure  => directory,
+      owner   => 'root',
+      mode    => '0750',
+      require => Exec["create ${config_dir}"],
+      before  => Package['wazuh-manager'],
+    }
+
+    $tls_files = {
+      'ca/root-ca.pem'        => [$root_ca, '0644'],
+      'certs/root-ca.pem'     => [$root_ca, '0640'],
+      'certs/indexer-ca.pem'  => [pick($indexer_ca, $root_ca), '0640'],
+      'certs/remoted.pem'     => [$remoted_cert, '0640'],
+      'certs/remoted-key.pem' => [$remoted_key, '0640'],
+      'certs/apid.pem'        => [$apid_cert, '0640'],
+      'certs/apid-key.pem'    => [$apid_key, '0640'],
+    }
+    $tls_files.each |$file, $spec| {
+      wazuh::tls_file { "${config_dir}/${file}":
+        content => $spec[0],
+        mode    => $spec[1],
+        package => 'wazuh-manager',
+        service => 'wazuh-manager',
+        require => File["${config_dir}/${file.split('/')[0]}"],
+      }
     }
   }
 

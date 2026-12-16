@@ -33,11 +33,84 @@ class { 'wazuh::indexer': }                    # mints the indexer CA and passwo
 }
 ```
 
+### Clusters and separate hosts
+
+On one host, each package mints its own CA and the manager and dashboard
+import the indexer's trust and passwords from its `export/` directory. Across
+hosts nothing can be imported: every node must trust one root CA and share
+one set of passwords, and both must be in place **before** the package is
+installed, or the package mints a CA of its own. The classes take the PEM
+contents (keys as `Sensitive`) and the passwords, and place them with the
+owners and modes of the upstream clusterized guide, ordered before the
+package. Certificates are expected as `wazuh-certs-tool.sh` issues them: the
+indexer node pair with the extended key usages serverAuth and clientAuth, the
+admin pair clientAuth, the dashboard, `remoted` and `apid` pairs serverAuth,
+unencrypted PKCS#8 keys for the indexer.
+
+```puppet
+# Every indexer node (securityadmin on one node only, once all of them run)
+class { 'wazuh::indexer':
+  node_name                     => 'indexer-1',
+  network_host                  => '10.0.0.1',
+  initial_cluster_manager_nodes => ['indexer-1', 'indexer-2', 'indexer-3'],
+  seed_hosts                    => ['10.0.0.1', '10.0.0.2', '10.0.0.3'],
+  nodes_dn                      => [
+    'CN=indexer-1,OU=Wazuh,O=Wazuh,L=California,C=US',
+    'CN=indexer-2,OU=Wazuh,O=Wazuh,L=California,C=US',
+    'CN=indexer-3,OU=Wazuh,O=Wazuh,L=California,C=US',
+  ],
+  admin_password                => $admin_password,        # same on every node
+  kibanaserver_password         => $kibanaserver_password,
+  manager_password              => $indexer_manager_password,
+  root_ca                       => $root_ca,
+  node_cert                     => $indexer_1_cert,
+  node_key                      => Sensitive($indexer_1_key),
+  admin_cert                    => $admin_cert,
+  admin_key                     => Sensitive($admin_key),
+  settings                      => { 'cluster.default_number_of_replicas' => 1 },
+}
+
+# Manager master (workers: cluster_node_type => 'worker', cluster_bind_addr => '0.0.0.0')
+class { 'wazuh::manager':
+  cluster_key       => $cluster_key,                       # same on every node
+  cluster_node_name => 'master',
+  cluster_bind_addr => '10.0.0.4',
+  cluster_nodes     => ['10.0.0.4'],
+  indexer_hosts     => ['https://10.0.0.1:9200', 'https://10.0.0.2:9200', 'https://10.0.0.3:9200'],
+  api_password      => $api_password,
+  wui_password      => $wui_password,
+  indexer_password  => $indexer_manager_password,
+  root_ca           => $root_ca,
+  remoted_cert      => $master_remoted_cert,
+  remoted_key       => Sensitive($master_remoted_key),
+  apid_cert         => $master_apid_cert,
+  apid_key          => Sensitive($master_apid_key),
+  api_settings      => { 'host' => ['10.0.0.4'] },          # the dashboard is remote
+}
+
+# Dashboard on its own host
+class { 'wazuh::dashboard':
+  indexer_hosts         => ['https://10.0.0.1:9200', 'https://10.0.0.2:9200', 'https://10.0.0.3:9200'],
+  api_url               => 'https://10.0.0.4',              # the master: the API runs there only
+  kibanaserver_password => $kibanaserver_password,
+  wui_password          => $wui_password,
+  cert                  => $dashboard_cert,
+  key                   => Sensitive($dashboard_key),
+  indexer_ca            => $root_ca,
+  manager_ca            => $root_ca,
+}
+```
+
+The packages read passwords once, at installation (the dashboard fills empty
+keystore entries from `local.env` at every start). A changed certificate is
+placed and the service restarted.
+
 What the module manages and what it leaves to the packages:
 
-* `wazuh::indexer`: optional `local.env` seeds before the package, single keys of
-  `opensearch.yml` (`network.host`, `node.name`, `cluster.name`, `path.repo`, plus
-  `settings`), the JVM heap and the service. The rest of `opensearch.yml` is
+* `wazuh::indexer`: optional `local.env` seeds and certificates before the
+  package, single keys of `opensearch.yml` (`network.host`, `node.name`,
+  `cluster.name`, `path.repo`, the cluster lists, plus `settings`; lists in
+  block style), the JVM heap and the service. The rest of `opensearch.yml` is
   written by the package and left alone.
 * `wazuh::manager`: the whole `wazuh-manager.conf`, rendered from parameters
   plus the `config` hash and validated with `wazuh-manager-conf` before it is
@@ -56,19 +129,14 @@ What the module manages and what it leaves to the packages:
   configuration otherwise. Set `manager_ca` (the manager's
   `/etc/wazuh-manager/certs/root-ca.pem`) so the agent verifies the manager.
   It enrolls with `agent_auth_password` (via `<authorization_pass_path>`) or
-  with `enrollment_token`.
+  with `enrollment_token`. `ossec_active_response_allowlist` (5.x only, IPs or
+  CIDRs) lists addresses no active response may block; it replaces the 4.x
+  manager `<white_list>`.
 
 Removed in 5.0: `wazuh::filebeat_oss`, `wazuh::certificates`,
 `wazuh::integration`, `wazuh::email_alert`, `wazuh::reports`,
 `wazuh::command`, `wazuh::addlog` and `wazuh::params_manager`: integrations,
 e-mail and reports are no longer part of `wazuh-manager.conf` (use the dashboard Notifications).
-
-The Office 365 and Microsoft Graph modules run on agents in 5.0, so the
-`office365` and `ms_graph` parameters moved from `wazuh::manager` to
-`wazuh::agent` (same hash format, see the Wazuh::Office365 and
-Wazuh::MS_Graph types). Put them on one agent that can reach the Microsoft APIs,
-and enable the `o365` and `azure` integrations in the manager's ruleset, which
-ship disabled.
 
 ## Documentation
 

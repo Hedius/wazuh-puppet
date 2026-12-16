@@ -6,6 +6,14 @@
 # `kibanaserver` and `wazuh-internal-client` passwords in its keystore. Declare
 # wazuh::indexer and wazuh::manager before this class on such a host.
 #
+# With the indexer or the manager on other hosts, nothing can be imported:
+# give `kibanaserver_password` and `wui_password` (written to `local.env`, which
+# fills the keystore at the next start while its entries are empty),
+# `indexer_ca` and `manager_ca`, and point `indexer_hosts` at the indexer nodes
+# and `api_url` at the manager master. A certificate of its own (`cert`, `key`,
+# extended key usage serverAuth) must be in place before the package is
+# installed, or the package mints a CA and issues one.
+#
 # `opensearch_dashboards.yml` is rendered whole from the defaults the package
 # ships, deep-merged with `config`. Do not put passwords in it: a value in the
 # file takes precedence over the keystore.
@@ -37,6 +45,19 @@
 #   `run_as` of the `default` host.
 # @param cert_sans
 #   SANs of the dashboard certificate (`WAZUH_DASHBOARD_CERT_SANS`), read at installation only.
+# @param kibanaserver_password
+#   Password of the indexer user `kibanaserver`, for an indexer on another host.
+# @param wui_password
+#   Password of the Server API user `wazuh-internal-client`, for a manager on
+#   another host.
+# @param cert
+#   Certificate of the dashboard, placed in `certs/dashboard.pem`.
+# @param key
+#   Key of `cert`, placed in `certs/dashboard-key.pem`.
+# @param indexer_ca
+#   CA of the indexer, placed in `certs/indexer-ca.pem`.
+# @param manager_ca
+#   CA of the manager's Server API certificate, placed in `certs/manager-ca.pem`.
 # @param config
 #   Deep-merged over the default `opensearch_dashboards.yml`.
 class wazuh::dashboard (
@@ -52,6 +73,12 @@ class wazuh::dashboard (
   Stdlib::Port $api_port = 55000,
   Boolean $api_run_as = true,
   Array[String[1]] $cert_sans = [],
+  Optional[Wazuh::Secret] $kibanaserver_password = undef,
+  Optional[Wazuh::Secret] $wui_password = undef,
+  Optional[Wazuh::Certificate] $cert = undef,
+  Optional[Wazuh::Privatekey] $key = undef,
+  Optional[Wazuh::Certificate] $indexer_ca = undef,
+  Optional[Wazuh::Certificate] $manager_ca = undef,
 
   Hash $config = {},
 ) {
@@ -59,19 +86,63 @@ class wazuh::dashboard (
   $config_file = "${config_dir}/opensearch_dashboards.yml"
   $version_install = wazuh::package_version($version, $revision)
 
-  unless $cert_sans.empty {
+  if ($cert == undef) != ($key == undef) {
+    fail('wazuh::dashboard: give cert and key together')
+  }
+
+  $env = wazuh::env_file({
+      'WAZUH_DASHBOARD_CERT_SANS'           => $cert_sans.empty ? { true => undef, default => $cert_sans.join(',') },
+      'WAZUH_INDEXER_KIBANASERVER_PASSWORD' => $kibanaserver_password.then |$p| { wazuh::assert_password('kibanaserver_password', $p) },
+      'WAZUH_MANAGER_WUI_PASSWORD'          => $wui_password.then |$p| { wazuh::assert_password('wui_password', $p) },
+  })
+
+  $tls_files = {
+    'dashboard.pem'     => $cert,
+    'dashboard-key.pem' => $key,
+    'indexer-ca.pem'    => $indexer_ca,
+    'manager-ca.pem'    => $manager_ca,
+  }.filter |$k, $v| { $v != undef }
+
+  unless $env.empty and $tls_files.empty {
+    # The package owns the directory's final owner and mode: create it only.
     exec { "create ${config_dir}":
       path    => ['/usr/bin', '/bin', '/usr/sbin', '/sbin'],
       command => "install -d -m 0750 -o root -g root ${config_dir}",
       creates => $config_dir,
     }
-    -> file { "${config_dir}/local.env":
-      ensure  => file,
+  }
+
+  unless $env.empty {
+    file { "${config_dir}/local.env":
+      ensure    => file,
+      owner     => 'root',
+      group     => 'root',
+      mode      => '0600',
+      content   => Sensitive($env),
+      show_diff => false,
+      require   => Exec["create ${config_dir}"],
+      before    => Package['wazuh-dashboard'],
+      notify    => Service['wazuh-dashboard'],
+    }
+  }
+
+  unless $tls_files.empty {
+    # The package gives certs/ and its files the group of its service.
+    file { "${config_dir}/certs":
+      ensure  => directory,
       owner   => 'root',
-      group   => 'root',
-      mode    => '0600',
-      content => wazuh::env_file({ 'WAZUH_DASHBOARD_CERT_SANS' => $cert_sans.join(',') }),
+      mode    => '0750',
+      require => Exec["create ${config_dir}"],
       before  => Package['wazuh-dashboard'],
+    }
+    $tls_files.each |$file, $content| {
+      wazuh::tls_file { "${config_dir}/certs/${file}":
+        content => $content,
+        mode    => '0640',
+        package => 'wazuh-dashboard',
+        service => 'wazuh-dashboard',
+        require => File["${config_dir}/certs"],
+      }
     }
   }
 

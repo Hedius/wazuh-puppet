@@ -1,18 +1,29 @@
 # Copyright (C) 2015, Wazuh Inc.
 # @summary Installs and configures a Wazuh 5.0 indexer node.
 #
-# The 5.0 package mints its own CA in `/etc/wazuh-indexer/ca`, issues the node
-# and admin certificates, generates the passwords of `admin`, `kibanaserver`
-# and `wazuh-manager`, and publishes the CA and the passwords in
+# Single node: the 5.0 package mints its own CA in `/etc/wazuh-indexer/ca`,
+# issues the node and admin certificates, generates the passwords of `admin`,
+# `kibanaserver` and `wazuh-manager`, and publishes the CA and the passwords in
 # `/etc/wazuh-indexer/export/` for the manager and the dashboard on the same
-# host. This class therefore manages no certificates: it seeds
-# `/etc/wazuh-indexer/local.env` before the package is installed (only when a
-# password or SAN list is given), edits single settings of the `opensearch.yml`
-# the package ships, sets the heap and runs the service.
+# host. Leave the certificate parameters unset.
 #
-# The package resolves its credentials once, at installation. A password or SAN
+# Cluster: every node must share one root CA and one set of passwords, and
+# both must be in place before the package is installed, or the package mints a
+# CA of its own. Give the same `root_ca`, passwords and admin pair on every
+# node, the node's own pair in `node_cert` and `node_key`, and list the nodes
+# in `seed_hosts`, `initial_cluster_manager_nodes` and `nodes_dn`. Declare
+# wazuh::securityadmin on one node only. The node certificate needs the
+# extended key usages serverAuth and clientAuth, the admin certificate
+# clientAuth; keys must be unencrypted PKCS#8.
+#
+# This class seeds `/etc/wazuh-indexer/local.env` and the certificates before
+# the package is installed (only what is given), edits single settings of the
+# `opensearch.yml` the package ships, sets the heap and runs the service.
+#
+# The package resolves its passwords once, at installation. A password or SAN
 # changed here later is not applied to a running node; rotate it with the
-# tools of the package instead.
+# tools of the package instead. A changed certificate is placed and the
+# service restarted.
 #
 # @param version
 #   Wazuh version to install.
@@ -31,17 +42,40 @@
 # @param cert_sans
 #   Optional SANs of the node certificate, for example `['IP:10.0.0.5', 'DNS:indexer.example.com']`.
 #   Replaces the addresses the package discovers, so list those too.
+# @param root_ca
+#   Root CA certificate of the deployment, placed in `ca/root-ca.pem`. Required
+#   with `node_cert`.
+# @param node_cert
+#   Certificate of this node, placed in `certs/indexer.pem`.
+# @param node_key
+#   Key of this node (PKCS#8), placed in `certs/indexer-key.pem`.
+# @param admin_cert
+#   Admin certificate, placed in `certs/admin.pem`. Required with `node_cert`.
+# @param admin_key
+#   Admin key (PKCS#8), placed in `certs/admin-key.pem`.
 # @param network_host
-#   `network.host`. The all-in-one guide keeps the indexer on the loopback.
+#   `network.host`. The all-in-one guide keeps the indexer on the loopback; a
+#   cluster node uses the address its certificate names.
 # @param node_name
 #   `node.name`.
 # @param cluster_name
 #   `cluster.name`.
+# @param initial_cluster_manager_nodes
+#   `cluster.initial_cluster_manager_nodes`, the names of the cluster-manager
+#   eligible nodes. Defaults to `[node_name]`.
+# @param seed_hosts
+#   `discovery.seed_hosts`, the addresses of the cluster-manager eligible
+#   nodes. Left as shipped (commented out) when empty.
+# @param nodes_dn
+#   `plugins.security.nodes_dn`, the subject DN of every node certificate, in
+#   RFC 2253 order (`CN=indexer-1,OU=Wazuh,O=Wazuh,L=California,C=US` for the
+#   certificates of wazuh-certs-tool). Left to the package, which writes the
+#   DN of its own node, when empty.
 # @param path_repo
 #   `path.repo`, the snapshot repositories the node may use.
 # @param settings
-#   More `opensearch.yml` settings, written one per line as `key: <JSON>`.
-#   Only for keys the shipped file holds on a single line (or not at all).
+#   More `opensearch.yml` settings. A list is written in block style, any other
+#   value on one line as `key: <JSON>`.
 # @param jvm_options_memory
 #   Explicit heap size for the indexer JVM (used for -Xms and -Xmx, e.g. '4096M').
 #   If unset, it is computed as 50% of RAM, capped at 32GB, minus 1GB when the
@@ -67,9 +101,18 @@ class wazuh::indexer (
   Optional[Wazuh::Secret] $manager_password = undef,
   Array[String[1]] $cert_sans = [],
 
+  Optional[Wazuh::Certificate] $root_ca = undef,
+  Optional[Wazuh::Certificate] $node_cert = undef,
+  Optional[Wazuh::Privatekey] $node_key = undef,
+  Optional[Wazuh::Certificate] $admin_cert = undef,
+  Optional[Wazuh::Privatekey] $admin_key = undef,
+
   String[1] $network_host = '127.0.0.1',
   String[1] $node_name = 'node-1',
   String[1] $cluster_name = 'wazuh-cluster',
+  Optional[Array[String[1], 1]] $initial_cluster_manager_nodes = undef,
+  Array[String[1]] $seed_hosts = [],
+  Array[String[1]] $nodes_dn = [],
   Array[Stdlib::Absolutepath] $path_repo = ['/var/lib/wazuh-indexer/backup'],
   Hash[String[1], Data] $settings = {},
 
@@ -109,21 +152,78 @@ class wazuh::indexer (
       'WAZUH_INDEXER_CERT_SANS'             => $cert_sans.empty ? { true => undef, default => $cert_sans.join(',') },
   })
 
-  unless $env.empty {
+  # Certificates staged before the package: all of them or none.
+  $tls = {
+    'root_ca'    => $root_ca,
+    'node_cert'  => $node_cert,
+    'node_key'   => $node_key,
+    'admin_cert' => $admin_cert,
+    'admin_key'  => $admin_key,
+  }
+  $tls_given = $tls.filter |$k, $v| { $v != undef }
+  unless $tls_given.empty or $tls_given.length == $tls.length {
+    fail("wazuh::indexer: give root_ca, node_cert, node_key, admin_cert and admin_key together; missing: ${($tls.keys - $tls_given.keys).join(', ')}")
+  }
+  $tls_given.each |$k, $v| {
+    if $k =~ /_key\z/ {
+      $clear = $v ? {
+        Sensitive => $v.unwrap,
+        default   => $v,
+      }
+      unless $clear =~ /\A\s*-----BEGIN PRIVATE KEY-----/ {
+        fail("wazuh::indexer: ${k} must be an unencrypted PKCS#8 key (BEGIN PRIVATE KEY)")
+      }
+    }
+  }
+
+  unless $env.empty and $tls_given.empty {
     # The package owns the directory's final owner and mode: create it only.
     exec { "create ${config_dir}":
       path    => ['/usr/bin', '/bin', '/usr/sbin', '/sbin'],
       command => "install -d -m 0750 -o root -g root ${config_dir}",
       creates => $config_dir,
     }
-    -> file { "${config_dir}/local.env":
+  }
+
+  unless $env.empty {
+    file { "${config_dir}/local.env":
       ensure    => file,
       owner     => 'root',
       group     => 'root',
       mode      => '0600',
       content   => Sensitive($env),
       show_diff => false,
+      require   => Exec["create ${config_dir}"],
       before    => Package['wazuh-indexer'],
+    }
+  }
+
+  unless $tls_given.empty {
+    # Paths, owners and modes of the clusterized deployment guide. The package
+    # adds the group of its service once the account exists.
+    file { ["${config_dir}/ca", "${config_dir}/certs"]:
+      ensure  => directory,
+      owner   => 'root',
+      mode    => '0750',
+      require => Exec["create ${config_dir}"],
+      before  => Package['wazuh-indexer'],
+    }
+
+    $tls_files = {
+      'ca/root-ca.pem'        => [$root_ca, '0640'],
+      'certs/indexer.pem'     => [$node_cert, '0640'],
+      'certs/indexer-key.pem' => [$node_key, '0640'],
+      'certs/admin.pem'       => [$admin_cert, '0600'],
+      'certs/admin-key.pem'   => [$admin_key, '0600'],
+    }
+    $tls_files.each |$file, $spec| {
+      wazuh::tls_file { "${config_dir}/${file}":
+        content => $spec[0],
+        mode    => $spec[1],
+        package => 'wazuh-indexer',
+        service => 'wazuh-indexer',
+        require => File["${config_dir}/${file.split('/')[0]}"],
+      }
     }
   }
 
@@ -141,20 +241,36 @@ class wazuh::indexer (
     name   => $package,
   }
 
+  $cluster_settings = {
+    'cluster.initial_cluster_manager_nodes' => pick($initial_cluster_manager_nodes, [$node_name]),
+    'discovery.seed_hosts'                  => $seed_hosts.empty ? { true => undef, default => $seed_hosts },
+    'plugins.security.nodes_dn'             => $nodes_dn.empty ? { true => undef, default => $nodes_dn },
+  }.filter |$k, $v| { $v != undef }
+
   $managed_settings = {
     'network.host' => $network_host,
     'node.name'    => $node_name,
     'cluster.name' => $cluster_name,
     'path.repo'    => $path_repo,
-  } + $settings
+  } + $cluster_settings + $settings
 
   $managed_settings.each |String $key, Data $value| {
-    file_line { "opensearch.yml ${key}":
-      path    => "${config_dir}/opensearch.yml",
-      line    => "${key}: ${stdlib::to_json($value)}",
-      match   => "^${key.regsubst('\\.', '\\\\.', 'G')}:",
-      require => Package['wazuh-indexer'],
-      notify  => Service['wazuh-indexer'],
+    if $value =~ Array {
+      wazuh::yaml_list { "opensearch.yml ${key}":
+        file    => "${config_dir}/opensearch.yml",
+        key     => $key,
+        values  => $value,
+        require => Package['wazuh-indexer'],
+        notify  => Service['wazuh-indexer'],
+      }
+    } else {
+      file_line { "opensearch.yml ${key}":
+        path    => "${config_dir}/opensearch.yml",
+        line    => "${key}: ${stdlib::to_json($value)}",
+        match   => "^${key.regsubst('\\.', '\\\\.', 'G')}:",
+        require => Package['wazuh-indexer'],
+        notify  => Service['wazuh-indexer'],
+      }
     }
   }
 
