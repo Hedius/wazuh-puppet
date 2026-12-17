@@ -14,7 +14,7 @@
       <%- $label_key = $localfile.dig('label', 'attributes', 'key') -%>
     <label<% if $label_key =~ NotUndef { %> key="<%= $label_key %>"<% } %>><%= $localfile['label']['value'] %></label>
     <%- } -%>
-    <%- ['only-future-events', 'target'].each |$key| { -%>
+    <%- ['only-future-events', 'ignore_binaries', 'target'].each |$key| { -%>
       <%- if $key in $localfile { -%>
     <<%= $key %>><%= $localfile[$key] %></<%= $key %>>
       <%- } -%>

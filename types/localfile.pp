@@ -12,6 +12,7 @@ type Wazuh::Localfile = Struct[{
     Optional[attributes]   => Struct[{ Optional[key] => String }],
   }],
   Optional['only-future-events'] => Optional[Wazuh::Yesno],
+  Optional[ignore_binaries]      => Optional[Wazuh::Yesno],
   Optional[target]               => Optional[String],
   Optional[out_format]           => Struct[{
     value                  => String,

@@ -28,6 +28,15 @@ describe 'wazuh::agent' do
         it { is_expected.to contain_concat__fragment('ossec.conf_agent').with_content(%r{<authorization_pass_path>}) }
         it { is_expected.to contain_concat__fragment('ossec.conf_agent').without_content(%r{<client_buffer>}) }
         it { is_expected.not_to contain_exec('agent-auth-linux') }
+
+        context 'with ignore_binaries on a localfile' do
+          let(:params) do
+            super().merge(ossec_local_files: [{ 'location' => '/var/log/app/*.log', 'log_format' => 'syslog', 'ignore_binaries' => 'yes' }])
+          end
+
+          it { is_expected.to compile.with_all_deps }
+          it { is_expected.to contain_concat__fragment('ossec.conf_localfile').with_content(%r{<location>/var/log/app/\*.log</location>\n    <ignore_binaries>yes</ignore_binaries>}) }
+        end
         it { is_expected.to contain_package('wazuh-agent').with_ensure('5.0.0-1') }
       end
 
